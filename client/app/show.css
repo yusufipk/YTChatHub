@@ -341,6 +341,241 @@
   }
 }
 
+/* ---------- Countdown: snow and scenes ---------- */
+
+.snow,
+.cd__episode {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The snow Tux stands on: moonlit blue-grey that darkens with depth, with frost along its edge. */
+.cd__bank {
+  position: absolute;
+  left: 0;
+  width: 100vw;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.cd__bank-body {
+  fill: url(#cd-bank-fill);
+}
+
+.cd__bank-rim {
+  fill: none;
+  stroke: rgba(236, 234, 246, 0.5);
+  stroke-width: 0.18;
+}
+
+/* Each flake falls with `translate` and sways with `transform`, two animations that compose. */
+.snow i {
+  position: absolute;
+  top: 0;
+  left: var(--x);
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: #f4f2fb;
+  opacity: var(--alpha);
+  animation:
+    snow-fall var(--fall) linear var(--start) infinite,
+    snow-sway var(--sway-time) ease-in-out var(--start) infinite alternate;
+}
+
+@keyframes snow-fall {
+  from {
+    translate: 0 -2vw;
+  }
+  to {
+    translate: 0 calc(100vh + 2vw);
+  }
+}
+
+@keyframes snow-sway {
+  from {
+    transform: translateX(calc(var(--sway) * -0.5));
+  }
+  to {
+    transform: translateX(calc(var(--sway) * 0.5));
+  }
+}
+
+/* Sprites are placed by an inline transform set every frame. Anything that animates its own size does it on an
+   inner group (.ep__pop), which scales around its own centre instead of the sprite's corner at the page origin. */
+.ep {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  overflow: visible;
+  will-change: transform;
+}
+
+.ep__dot,
+.ep__puff {
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+
+.ep__dot {
+  background: var(--cd-ink);
+}
+
+.ep__puff {
+  background: #f4f2fb;
+}
+
+.ep__mark {
+  fill: #f5b335;
+}
+
+.ep__like {
+  fill: var(--cd-lilac);
+}
+
+.ep__pop {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: ep-pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+
+@keyframes ep-pop {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.ep__ball {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #cfd2e4 70%, #a9adc4);
+}
+
+.ep__fish-body {
+  fill: #c9ccd8;
+}
+
+.ep__fish-tail {
+  fill: #9a9eb0;
+}
+
+.ep__fish-gill {
+  fill: none;
+  stroke: #9a9eb0;
+  stroke-width: 1.2;
+}
+
+.ep__fish-eye {
+  fill: #0c0d12;
+}
+
+.ep__plane-top {
+  fill: #f4f2fb;
+}
+
+.ep__plane-under {
+  fill: var(--cd-lilac);
+}
+
+.ep__plane-fold {
+  fill: none;
+  stroke: var(--cd-muted);
+  stroke-width: 0.8;
+}
+
+.bug .bug__shell {
+  fill: #ef5b4c;
+}
+
+.bug .bug__head,
+.bug .bug__spot {
+  fill: #20222c;
+}
+
+.bug .bug__head {
+  stroke: rgba(185, 179, 246, 0.5);
+  stroke-width: 1.2;
+}
+
+.bug .bug__seam {
+  stroke: #20222c;
+  stroke-width: 1;
+}
+
+.bug .bug__leg,
+.bug .bug__antenna {
+  fill: none;
+  stroke: #c9ccd8;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.bug .bug__antenna {
+  stroke-width: 1.3;
+}
+
+.bug .bug__leg,
+.bug .bug__wing {
+  transform-box: fill-box;
+}
+
+.bug .bug__leg {
+  transform-origin: 50% 0;
+}
+
+.bug--run .bug__leg {
+  animation: bug-step 0.14s linear infinite alternate;
+}
+
+.bug--run .bug__leg--b {
+  animation-direction: alternate-reverse;
+}
+
+@keyframes bug-step {
+  from {
+    transform: rotate(-28deg);
+  }
+  to {
+    transform: rotate(28deg);
+  }
+}
+
+.bug .bug__wings {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.bug .bug__wing {
+  fill: rgba(244, 242, 251, 0.6);
+  transform-origin: 50% 100%;
+}
+
+.bug--fly .bug__wings {
+  opacity: 1;
+}
+
+.bug--fly .bug__wing {
+  animation: bug-flutter 0.07s linear infinite alternate;
+}
+
+.bug--fly .bug__wing--back {
+  animation-direction: alternate-reverse;
+}
+
+@keyframes bug-flutter {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1.1);
+  }
+}
+
 /* ---------- Like goal ---------- */
 
 .lg {
@@ -1097,6 +1332,145 @@
   0%, 100% { transform: none; }
   50% { transform: scale(1.03, 0.98); }
 }
+/* Running after something: a quick waddle with the flippers out for balance. */
+.tux--run .tux__all {
+  animation: tux-waddle 0.22s ease-in-out infinite alternate;
+}
+.tux--run .tux__foot--l {
+  animation: tux-tap 0.44s ease-in-out infinite;
+}
+.tux--run .tux__foot--r {
+  animation: tux-tap 0.44s ease-in-out 0.22s infinite;
+}
+.tux--run .tux__flipper--l {
+  animation: tux-run-l 0.22s ease-in-out infinite alternate;
+}
+.tux--run .tux__flipper--r {
+  animation: tux-run-r 0.22s ease-in-out infinite alternate;
+}
+@keyframes tux-run-l {
+  from { transform: rotate(18deg); }
+  to { transform: rotate(48deg); }
+}
+@keyframes tux-run-r {
+  from { transform: rotate(-48deg); }
+  to { transform: rotate(-18deg); }
+}
+
+/* Walking back in, the same waddle as walk without the trip across the svg. */
+.tux--stroll .tux__all {
+  animation: tux-waddle 0.45s ease-in-out infinite alternate;
+}
+.tux--stroll .tux__foot--l {
+  animation: tux-tap 0.9s ease-in-out infinite;
+}
+.tux--stroll .tux__foot--r {
+  animation: tux-tap 0.9s ease-in-out 0.45s infinite;
+}
+
+/* Belly slide: the countdown lays Tux down; here it grins, flippers tucked back, rattling over the snow. */
+.tux__shadow {
+  transition: opacity 0.3s ease;
+}
+.tux--slide .tux__shadow,
+.tux--flap .tux__shadow {
+  opacity: 0;
+}
+.tux--slide .tux__eyes {
+  animation: none;
+  opacity: 0;
+}
+.tux--slide .tux__happy {
+  opacity: 1;
+}
+.tux--slide .tux__flipper--l {
+  transform: rotate(-10deg);
+}
+.tux--slide .tux__flipper--r {
+  transform: rotate(10deg);
+}
+.tux--slide .tux__all {
+  animation: tux-skid 0.16s ease-in-out infinite alternate;
+}
+@keyframes tux-skid {
+  from { transform: none; }
+  to { transform: translate(-1.5px, 0); }
+}
+
+/* Penguins cannot fly, so Tux flaps very hard with its feet dangling. */
+.tux--flap .tux__flipper--l {
+  animation: tux-flap-fast-l 0.11s ease-in-out infinite alternate;
+}
+.tux--flap .tux__flipper--r {
+  animation: tux-flap-fast-r 0.11s ease-in-out infinite alternate;
+}
+.tux--flap .tux__foot--l {
+  animation: tux-dangle 0.5s ease-in-out infinite alternate;
+}
+.tux--flap .tux__foot--r {
+  animation: tux-dangle 0.5s ease-in-out 0.25s infinite alternate;
+}
+@keyframes tux-flap-fast-l {
+  from { transform: rotate(30deg); }
+  to { transform: rotate(115deg); }
+}
+@keyframes tux-flap-fast-r {
+  from { transform: rotate(-30deg); }
+  to { transform: rotate(-115deg); }
+}
+@keyframes tux-dangle {
+  from { transform: rotate(-10deg); }
+  to { transform: translateY(3px) rotate(12deg); }
+}
+
+/* Flat on the snow after a failed take-off: eyes shut, flippers splayed. */
+.tux--flop .tux__shadow {
+  opacity: 0;
+}
+.tux--flop .tux__eyes {
+  animation: none;
+  transform: scaleY(0);
+}
+.tux--flop .tux__lids {
+  opacity: 1;
+}
+.tux--flop .tux__flipper--l {
+  transform: rotate(40deg);
+}
+.tux--flop .tux__flipper--r {
+  transform: rotate(-40deg);
+}
+
+/* Holding up the paper plane it just caught: the right flipper still, at the angle the countdown aims the plane at. */
+.tux--hold .tux__flipper--r {
+  transform: rotate(-125deg);
+}
+
+/* Headphones while music plays. */
+.tux__phones {
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+.tux--music .tux__phones {
+  opacity: 1;
+}
+.tux__phones rect {
+  fill: var(--cd-lilac);
+  stroke: #20222c;
+  stroke-width: 2.5;
+}
+.tux__phones-band {
+  fill: none;
+  stroke: var(--cd-lilac);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+/* The countdown points Tux's eyes at whatever a scene is about; this wins over each action's own look. */
+.tux--gaze .tux__pupils {
+  transform: translate(var(--gx), var(--gy));
+}
+
 @keyframes tux-z {
   0% { opacity: 0; transform: translate(0, 10px); }
   30% { opacity: 1; }
@@ -1107,6 +1481,13 @@
   right: 6vw;
   bottom: 3vw;
   width: 14vw;
+  /* Scenes move Tux around this point. No transition: a scene cut short puts Tux straight back home
+     instead of gliding it across the canvas. */
+  transform-origin: 50% 60%;
+}
+
+.cd .tux--roaming {
+  will-change: transform;
 }
 
 .ou .tux {
