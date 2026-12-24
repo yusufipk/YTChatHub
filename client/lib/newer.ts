@@ -1,5 +1,5 @@
 import type { ChatMessage } from '@shared/chat';
-import { MAX_REGULAR } from './useEvents';
+import { isFull } from './useEvents';
 
 /** Place in a list: the id of its last message, or null when the list was empty. */
 export type Mark = string | null;
@@ -16,6 +16,6 @@ export function countNewer(messages: ChatMessage[], all: ChatMessage[], mark: Ma
   const older = new Set(all.slice(0, end + 1).map((message) => message.id));
   const count = messages.filter((message) => !older.has(message.id)).length;
   if (!count) return null;
-  const dropped = mark === null ? all.length >= MAX_REGULAR : end < 0;
+  const dropped = mark === null ? isFull(all) : end < 0;
   return dropped ? `${count}+` : String(count);
 }

@@ -23,7 +23,7 @@ export type EventsState = {
   clockOffset: number;
 };
 
-export const MAX_REGULAR = 200;
+const MAX_REGULAR = 200;
 const EVENT_TYPES = new Set<ServerEventType>(['init', 'message', 'selection', 'poll', 'status', 'show', 'clear', 'gifts', 'messages', 'shown']);
 const RETRY_BASE_MS = 1_000;
 const RETRY_CAP_MS = 10_000;
@@ -59,6 +59,9 @@ function append(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
     return true;
   });
 }
+
+/** Whether a list of regular messages has reached the cap, so that older ones may be gone. */
+export const isFull = (regular: ChatMessage[]): boolean => regular.length >= MAX_REGULAR;
 
 type Action = ServerEvent | { type: 'stream'; stream: StreamState };
 
