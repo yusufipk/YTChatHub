@@ -111,6 +111,7 @@ export async function bootstrapInnertube(videoId: string, onViewers: (count: Vie
     throw new Error('YOUTUBE_LIVE_ID is required to bootstrap Innertube');
   }
   seenIds.clear();
+  if (videoId !== currentVideoId) heldItems.clear();
   unhandledLogged = 0;
   unknownRenderers.clear();
   unpricedGifts.clear();
@@ -153,7 +154,7 @@ export async function bootstrapInnertube(videoId: string, onViewers: (count: Vie
       return;
     }
 
-    const normalized = normalizeAction(action);
+    const normalized = normalizeAction(releaseHeldItem(action));
     if (normalized) {
       emitter.emit('message', normalized);
     } else {
@@ -228,6 +229,8 @@ const UNHANDLED_LOG_CAP = 200;
 let unhandledLogged = 0;
 const unknownRenderers = new Set<string>();
 const unpricedGifts = new Set<string>();
+/** Ids of placeholders still waiting for review; kept across a reconnect to the same video. */
+const heldItems = new Set<string>();
 let currentVideoId: string | null = null;
 
 /** Logs the raw shape of chat actions nothing maps yet, capped so a busy chat cannot flood the log. */
@@ -483,6 +486,23 @@ export function normalizeGift(item: any, prices: GiftPrices | null = currentGift
     publishedAt: new Date().toISOString(),
     gift: jewels === undefined ? { name, imageUrl } : { name, imageUrl, jewels }
   };
+}
+
+/**
+ * A message YouTube holds for review arrives as an empty placeholder, and a later replace action carries its text once
+ * it is approved. That replacement is a new message for us; any other replace action touches one that is already listed.
+ */
+function releaseHeldItem(action: any): any {
+  const item = action?.item;
+  if (action?.type === 'AddChatItemAction' && item?.type === 'LiveChatPlaceholderItem' && item.id) {
+    if (heldItems.size >= SEEN_IDS_CAP) heldItems.clear();
+    heldItems.add(String(item.id));
+  }
+  if (action?.type !== 'ReplaceChatItemAction' || !heldItems.has(String(action.target_item_id))) return action;
+  const replacement = action.replacement_item;
+  if (!replacement || replacement.type === 'LiveChatPlaceholderItem') return action;
+  heldItems.delete(String(action.target_item_id));
+  return { type: 'AddChatItemAction', item: replacement };
 }
 
 function normalizeAction(action: any): ChatMessage | null {

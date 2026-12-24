@@ -235,3 +235,27 @@ test('a Super Chat keeps the whole currency on either side of the amount', async
     cases.map(([, currency, amount]) => [currency, amount])
   );
 });
+
+test('a message approved after review shows up once', async (t) => {
+  const { messages, receive } = await connectFake(t);
+  const approve = (id: string, item: object) => receive({ type: 'ReplaceChatItemAction', target_item_id: id, replacement_item: item });
+  receive(add({ type: 'LiveChatPlaceholderItem', id: 'held' }));
+  assert.equal(messages.length, 0);
+  approve('held', textItem('held', 'approved'));
+  approve('held', textItem('held', 'approved'));
+  assert.deepEqual(messages.map((m) => [m.id, m.author, m.text]), [['held', '@example', 'approved']]);
+
+  // A message that is already listed and gets pulled for review, then put back, must not be listed twice.
+  receive(add(textItem('listed')));
+  approve('listed', { type: 'LiveChatPlaceholderItem', id: 'listed' });
+  approve('listed', textItem('listed'));
+  assert.deepEqual(messages.map((m) => m.id), ['held', 'listed']);
+});
+
+test('a message held in one stream is not released in the next', async (t) => {
+  const first = await connectFake(t);
+  first.receive(add({ type: 'LiveChatPlaceholderItem', id: 'held' }));
+  const second = await connectFake(t, [], 'bbbbbbbbbbb');
+  second.receive({ type: 'ReplaceChatItemAction', target_item_id: 'held', replacement_item: textItem('held') });
+  assert.equal(second.messages.length, 0);
+});
