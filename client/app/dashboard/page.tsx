@@ -105,6 +105,7 @@ export default function DashboardPage() {
   }, [selection, linkToOpen, settingsOpen, clearSelection]);
 
   const needle = search.trim().toLowerCase();
+  const isMatch = useCallback((message: ChatMessage) => matches(message, needle), [needle]);
   const groups = useMemo(() => {
     const chat: ChatMessage[] = [];
     const supers: ChatMessage[] = [];
@@ -114,9 +115,9 @@ export default function DashboardPage() {
       else if (message.membershipGift || message.membershipGiftPurchase) members.push(message);
       else chat.push(message);
     }
-    const filter = (all: ChatMessage[]) => ({ all, messages: all.filter((message) => matches(message, needle)) });
+    const filter = (all: ChatMessage[]) => ({ all, messages: all.filter(isMatch) });
     return { chat: filter(chat), supers: filter(supers), members: filter(members) };
-  }, [messages, needle]);
+  }, [messages, isMatch]);
 
   const renderCard = (message: ChatMessage) => (
     <MessageCard
@@ -159,27 +160,23 @@ export default function DashboardPage() {
           <OnAir selection={selection} onClear={clearSelection} />
           <section className="grid">
             <div className="panel">
-              <div className="panel__head">
-                <MessageSquare size={13} />
-                {t.chat}
-                {needle && <span className="panel__note">{t.filtered}</span>}
-              </div>
-              <ChatList {...groups.chat} paused={paused} render={renderCard} empty={needle ? t.noMatch : t.waiting} />
+              <ChatList
+                icon={MessageSquare}
+                title={t.chat}
+                note={needle && t.filtered}
+                {...groups.chat}
+                matches={isMatch}
+                paused={paused}
+                render={renderCard}
+                empty={needle ? t.noMatch : t.waiting}
+              />
             </div>
             <div className="side">
               <div className="panel">
-                <div className="panel__head">
-                  <Sparkles size={13} />
-                  {t.supersAndGifts}
-                </div>
-                <ChatList {...groups.supers} render={renderCard} empty={t.noSupers} />
+                <ChatList icon={Sparkles} title={t.supersAndGifts} {...groups.supers} matches={isMatch} render={renderCard} empty={t.noSupers} />
               </div>
               <div className="panel">
-                <div className="panel__head">
-                  <Gift size={13} />
-                  {t.memberships}
-                </div>
-                <ChatList {...groups.members} render={renderCard} empty={t.noMembers} />
+                <ChatList icon={Gift} title={t.memberships} {...groups.members} matches={isMatch} render={renderCard} empty={t.noMembers} />
               </div>
             </div>
           </section>
