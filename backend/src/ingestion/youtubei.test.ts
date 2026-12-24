@@ -1,6 +1,7 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import Innertube from 'youtubei.js';
+import type { ChatMessage } from '@shared/chat';
+import Innertube, { LiveChatContinuation, YT } from 'youtubei.js';
 import { bootstrapInnertube, liveViewers, normalizeGift, readViewerCount, resolveRunUrl } from './youtubei';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -180,4 +181,57 @@ test('saved prices with junk values keep only valid numbers', () => {
   initGiftPrices(dir, () => {});
   assert.deepEqual([...(currentGiftPrices()?.byAsset ?? [])], [['garlic', 20]]);
   rmSync(dir, { recursive: true, force: true });
+});
+
+/**
+ * Connects to a chat made of the library's own live chat class on top of invented responses. Each entry of `polls` is the
+ * list of raw actions one request brings; once they run out, requests stay open.
+ */
+async function connectFake(t: TestContext, polls: object[][] = [], videoId = 'aaaaaaaaaaa') {
+  delete process.env.YT_COOKIE_FILE;
+  const requests: number[] = [];
+  const execute = (endpoint: string) => {
+    if (endpoint !== 'live_chat/get_live_chat') return new Promise(() => {});
+    requests.push(Date.now());
+    const actions = polls.shift();
+    if (!actions) return new Promise(() => {});
+    const continuations = [{ timedContinuationData: { timeoutMs: 1000, continuation: 'next' } }];
+    return Promise.resolve({ continuation_contents: new LiveChatContinuation({ actions, continuations }) });
+  };
+  const liveChat = new YT.LiveChat({ basic_info: { id: videoId }, actions: { execute }, livechat: { continuation: 'first' } } as any);
+  t.mock.method(Innertube, 'create', async () => ({ getInfo: async () => ({ getLiveChat: () => liveChat }) }));
+  const { emitter } = await bootstrapInnertube(videoId, () => {});
+  t.after(() => liveChat.stop());
+  const messages: ChatMessage[] = [];
+  emitter.on('message', (message) => messages.push(message));
+  const receive = (action: object) => liveChat.emit('chat-update', action);
+  return { liveChat, messages, receive, requests };
+}
+
+const author = { id: 'UC-example', name: '@example' };
+const textItem = (id: string, message = 'hello') => ({ type: 'LiveChatTextMessage', id, message, author });
+const paidItem = (id: string, purchase_amount: string, message = '') => ({ type: 'LiveChatPaidMessage', id, message, author, purchase_amount });
+const add = (item: object) => ({ type: 'AddChatItemAction', item });
+
+test('a Super Chat keeps the whole currency on either side of the amount', async (t) => {
+  const { messages, receive } = await connectFake(t);
+  const cases: [string, string, string][] = [
+    ['$5.00', '$', '5.00'],
+    ['TRY\u00a01,250.50', 'TRY', '1,250.50'],
+    ['₺50', '₺', '50'],
+    ['5,00 €', '€', '5,00'],
+    ['5,00 EUR', 'EUR', '5,00'],
+    ['CA$5.00', 'CA$', '5.00'],
+    ['R$10,00', 'R$', '10,00'],
+    ['₩5,000', '₩', '5,000'],
+    ['₪20.00', '₪', '20.00'],
+    ['kr 50', 'kr', '50'],
+    ['1\u00a0000,00 Kč', 'Kč', '1\u00a0000,00'],
+    ['25', '', '25']
+  ];
+  for (const [text] of cases) receive(add(paidItem(`paid ${text}`, text)));
+  assert.deepEqual(
+    messages.map((m) => [m.superChat?.currency, m.superChat?.amount]),
+    cases.map(([, currency, amount]) => [currency, amount])
+  );
 });

@@ -387,10 +387,10 @@ function extractSuperChatInfo(item: any): SuperChatInfo | undefined {
   let currency = '';
 
   if (amountText) {
-    // Handles $5.00, 5,00 EUR, TRY 55 and similar: symbol or code on either side of the number.
-    const match = amountText.match(/([\$\€\£\¥\₹\₺]|[A-Z]{2,3})?\s*([\d,\.]+)\s*([\$\€\£\¥\₹\₺]|[A-Z]{2,3})?/);
+    // $5.00, CA$5.00, TRY 55, 5,00 kr: whatever stands next to the number is the currency, so new ones need no list here.
+    const match = amountText.match(/^(\D*)(\d(?:[\d.,\s]*\d)?)(.*)$/);
     if (match) {
-      currency = match[1] || match[3] || '';
+      currency = match[1].trim() || match[3].trim();
       amount = match[2];
     } else {
       amount = amountText;
