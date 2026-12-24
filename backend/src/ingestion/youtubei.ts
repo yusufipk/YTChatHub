@@ -530,8 +530,8 @@ function normalizeAction(action: any): ChatMessage | null {
     messageText.includes('received a gift') ||
     /received\s+a\s+.*membership.*by/i.test(messageText);
 
-  // Only the purchaser of a gift is shown, not each recipient.
-  if (isGiftReceived || isGiftRecipientMessage) {
+  // Only the purchaser of a gift is shown, not each recipient. A paid message is never a recipient notice, whatever it says.
+  if (isGiftReceived || (isGiftRecipientMessage && !isPaid)) {
     return null;
   }
 

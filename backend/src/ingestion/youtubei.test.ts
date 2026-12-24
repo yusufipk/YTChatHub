@@ -259,3 +259,10 @@ test('a message held in one stream is not released in the next', async (t) => {
   second.receive({ type: 'ReplaceChatItemAction', target_item_id: 'held', replacement_item: textItem('held') });
   assert.equal(second.messages.length, 0);
 });
+
+test('gift recipient notices are dropped, a Super Chat that mentions a gift is not', async (t) => {
+  const { messages, receive } = await connectFake(t);
+  receive(add(textItem('notice', 'received a gift membership by @someone')));
+  receive(add(paidItem('paid', '$5.00', 'I received a gift today, thank you')));
+  assert.deepEqual(messages.map((m) => m.id), ['paid']);
+});
