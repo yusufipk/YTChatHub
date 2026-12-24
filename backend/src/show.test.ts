@@ -37,6 +37,15 @@ test('a saved session that counted a gift sender twice is put right by its messa
   assert.deepEqual(show.exportSession().chatters.sort(), ['@grace', 'UC1']);
 });
 
+test('a restored session still knows gift senders whose chat messages are gone', (t) => {
+  const before = newShow(t);
+  before.recordMessage(chat('@ada', 'UC1'));
+  const after = newShow(t);
+  after.importSession(JSON.parse(JSON.stringify(before.exportSession())), []);
+  after.recordMessage(gift('@ada'));
+  assert.deepEqual(after.exportSession().chatters, ['UC1']);
+});
+
 test('names of one stream are forgotten in the next', (t) => {
   const show = newShow(t);
   show.recordMessage(chat('@ada', 'UC1'));

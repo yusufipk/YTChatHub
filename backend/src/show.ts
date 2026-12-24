@@ -15,7 +15,8 @@ const MAX_COUNTDOWN_MINUTES = 240;
 const MAX_LOGO_BYTES = 2.5 * 1024 * 1024;
 const MAX_SUPPORTERS = 400;
 
-export type SavedSession = { messages: number; chatters: string[]; supporters: Supporter[] };
+/** `names` pairs author names with their channel ids; sessions saved by older versions do not have it. */
+export type SavedSession = { messages: number; chatters: string[]; supporters: Supporter[]; names?: [string, string][] };
 const MUSIC_POLL_MS = 1_000;
 // The watcher touches its file every 5 s; past this the watcher is gone and the song is not trusted.
 const MUSIC_STALE_MS = 15_000;
@@ -147,16 +148,16 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
   }
 
   /** Remembers which channel a name belongs to and drops the entry that name had while the channel was unknown. */
-  function linkName(message: ChatMessage) {
-    if (!message.authorChannelId) return;
-    channelByName.set(message.author, message.authorChannelId);
-    stats.chatters.delete(message.author);
+  function linkName(name: string, channelId: string | undefined) {
+    if (!channelId) return;
+    channelByName.set(name, channelId);
+    stats.chatters.delete(name);
   }
 
   /** Counts every chat message for the outro; Super Chats, gifts and memberships also go on the credits. */
   function recordMessage(message: ChatMessage) {
     stats.messages += 1;
-    linkName(message);
+    linkName(message.author, message.authorChannelId);
     stats.chatters.add(message.authorChannelId || channelByName.get(message.author) || message.author);
     if (stats.supporters.length >= MAX_SUPPORTERS) return;
     if (message.superChat) {
@@ -174,15 +175,16 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
 
   /** Session stats in a JSON-safe shape, saved with the chat history so a restart keeps the credits. */
   function exportSession(): SavedSession {
-    return { messages: stats.messages, chatters: [...stats.chatters], supporters: [...stats.supporters] };
+    return { messages: stats.messages, chatters: [...stats.chatters], supporters: [...stats.supporters], names: [...channelByName] };
   }
 
-  /** `messages` are the restored ones; they show which saved names belong to a channel that is saved as well. */
+  /** The restored `messages` stand in for `names` in a session saved without them. */
   function importSession(saved: SavedSession, messages: ChatMessage[]) {
     stats.messages = saved.messages;
     stats.chatters = new Set(saved.chatters);
     channelByName.clear();
-    messages.forEach(linkName);
+    for (const [name, channelId] of saved.names ?? []) linkName(name, channelId);
+    for (const message of messages) linkName(message.author, message.authorChannelId);
     stats.supporters.length = 0;
     stats.supporters.push(...saved.supporters.slice(0, MAX_SUPPORTERS));
   }

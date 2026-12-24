@@ -7,7 +7,7 @@ import type { ChatMessage } from '@shared/chat';
 import { createChatHistory, replayKey } from './chatHistory';
 
 const message = (id: string, text = 'hello'): ChatMessage => ({ id, author: 'Ada', text, publishedAt: '2026-11-14T12:00:00.000Z' });
-const session = { messages: 3, chatters: ['Ada'], supporters: [{ name: 'Ada', kind: 'jewel' as const, detail: 'Garlic (20)' }] };
+const session = { messages: 3, chatters: ['Ada'], supporters: [{ name: 'Ada', kind: 'jewel' as const, detail: 'Garlic (20)' }], names: [['Ada', 'UC1']] as [string, string][] };
 
 test('saved chat comes back only for the same live id', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'chat-history-'));
@@ -41,6 +41,8 @@ test('corrupt history is ignored and malformed messages are dropped', () => {
   assert.deepEqual(saved?.messages.map((m) => m.id), ['ok']);
   assert.deepEqual(saved?.session, { messages: 0, chatters: [], supporters: [] });
   assert.deepEqual(saved?.shown, []);
+  writeFileSync(path.join(dir, 'chat-history.json'), JSON.stringify({ liveId: 'aaaaaaaaaaa', messages: [], session: { ...session, names: [null] } }));
+  assert.deepEqual(history.load('aaaaaaaaaaa')?.session, { messages: 0, chatters: [], supporters: [] });
   rmSync(dir, { recursive: true, force: true });
 });
 

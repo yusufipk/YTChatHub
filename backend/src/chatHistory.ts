@@ -27,7 +27,11 @@ export function createChatHistory(dataDir: string, collect: () => Omit<SavedChat
       if (saved.liveId !== liveId || !Array.isArray(saved.messages)) return null;
       const session = saved.session;
       const validSession =
-        session && typeof session.messages === 'number' && Array.isArray(session.chatters) && Array.isArray(session.supporters);
+        session &&
+        typeof session.messages === 'number' &&
+        Array.isArray(session.chatters) &&
+        Array.isArray(session.supporters) &&
+        (session.names === undefined || (Array.isArray(session.names) && session.names.every((pair) => Array.isArray(pair))));
       return {
         liveId,
         savedAt: Number(saved.savedAt) || 0,
