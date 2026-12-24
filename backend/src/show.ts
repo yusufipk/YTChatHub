@@ -1,13 +1,17 @@
+import { randomInt } from 'crypto';
 import type { FastifyInstance } from 'fastify';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import path from 'path';
 import * as QRCode from 'qrcode';
 import type { ChatMessage } from '@shared/chat';
 import type { ShowState, StreamStats, Supporter } from '@shared/show';
+import type { Voyage } from '@shared/voyage';
 
 const LIKE_POLL_MS = 45_000;
 const SPONSOR_TICK_MS = 1_000;
-const FINAL_COUNTDOWN_MS = 10_500;
+/** As long as FINAL_MS in shared/voyage.ts, the part with the big numerals. */
+const FINAL_COUNTDOWN_MS = 10_000;
+const MAX_COUNTDOWN_MINUTES = 240;
 const MAX_LOGO_BYTES = 2.5 * 1024 * 1024;
 const MAX_SUPPORTERS = 400;
 
@@ -78,7 +82,7 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
 
   let saved: Persisted = load();
   let qr: string | null = null;
-  let countdown = { endsAt: null as number | null, durationMs: 0 };
+  let countdown = { endsAt: null as number | null, durationMs: 0, voyage: null as Voyage | null };
   let likes: number | null = null;
   let viewers: number | null = null;
   let sponsorVisibleUntil: number | null = null;
@@ -279,9 +283,9 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
       const now = Date.now();
       switch (body?.action) {
         case 'start': {
-          const minutes = int(body.minutes, 1, 240);
+          const minutes = int(body.minutes, 1, MAX_COUNTDOWN_MINUTES);
           if (minutes === undefined) break;
-          countdown = { endsAt: now + minutes * 60_000, durationMs: minutes * 60_000 };
+          countdown = { endsAt: now + minutes * 60_000, durationMs: minutes * 60_000, voyage: { startedAt: now, seed: randomInt(2 ** 32) } };
           publish();
           return { ok: true };
         }
@@ -290,17 +294,21 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
           // Inside the final seconds a shift would make the overlay jump back up; stop or restart instead.
           if (minutes === undefined || countdown.endsAt === null || countdown.endsAt - now <= FINAL_COUNTDOWN_MS) break;
           // Never shift past the final seconds; a cut that big means "start now", which is its own action.
-          const endsAt = Math.max(countdown.endsAt + minutes * 60_000, now + FINAL_COUNTDOWN_MS);
-          countdown = { endsAt, durationMs: Math.max(countdown.durationMs + (endsAt - countdown.endsAt), endsAt - now) };
+          const endsAt = Math.min(Math.max(countdown.endsAt + minutes * 60_000, now + FINAL_COUNTDOWN_MS), now + MAX_COUNTDOWN_MINUTES * 60_000);
+          countdown = { ...countdown, endsAt, durationMs: Math.max(countdown.durationMs + (endsAt - countdown.endsAt), endsAt - now) };
           publish();
           return { ok: true };
         }
-        case 'final':
-          countdown = { endsAt: now + FINAL_COUNTDOWN_MS, durationMs: countdown.endsAt ? countdown.durationMs : FINAL_COUNTDOWN_MS };
+        case 'final': {
+          const active = countdown.endsAt !== null && countdown.endsAt > now;
+          countdown = active
+            ? { ...countdown, endsAt: now + FINAL_COUNTDOWN_MS }
+            : { endsAt: now + FINAL_COUNTDOWN_MS, durationMs: FINAL_COUNTDOWN_MS, voyage: null };
           publish();
           return { ok: true };
+        }
         case 'stop':
-          countdown = { endsAt: null, durationMs: 0 };
+          countdown = { endsAt: null, durationMs: 0, voyage: null };
           publish();
           return { ok: true };
       }

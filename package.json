@@ -15,7 +15,7 @@
     "start": "node backend/dist/backend/src/index.js",
     "lint": "next lint client",
     "typecheck": "tsc -p backend/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit",
-    "test": "tsx --test backend/src/**/*.test.ts"
+    "test": "tsx --test backend/src/*.test.ts backend/src/ingestion/*.test.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.1.0",
@@ -27,6 +27,7 @@
     "qrcode": "^1.5.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "three": "^0.188.0",
     "ws": "^8.18.0",
     "youtubei.js": "^15.1.1"
   },
@@ -34,6 +35,7 @@
     "@types/node": "^20.16.5",
     "@types/qrcode": "^1.5.5",
     "@types/react": "19.2.0",
+    "@types/three": "^0.188.0",
     "@types/ws": "^8.18.2",
     "concurrently": "^8.2.2",
     "eslint": "^9.36.0",

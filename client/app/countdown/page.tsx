@@ -1,332 +1,272 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ChatMessage } from '@shared/chat';
-import {
-  BugRider,
-  CYCLE_SLOTS,
-  EpisodeSprites,
-  FISH_MS,
-  SCENE_SLOT,
-  SLOT_MS,
-  SNOWBALL_MS,
-  episodeAt,
-  fishScene,
-  groundOf,
-  playEpisode,
-  snowballScene,
-  tuxStyle,
-  type Box,
-  type Scene,
-  type Stage
-} from '../../components/Episodes';
-import { SnowBank, Snowfall } from '../../components/Snowfall';
-import { Tux, TUX_LINES, type TuxAction } from '../../components/Tux';
+import { FINAL_MS, route, type Voyage } from '@shared/voyage';
 import { showText } from '../../lib/showText';
 import { useEvents } from '../../lib/useEvents';
-import { FONT_HREF, useNow, useOverlayParams } from '../../lib/useShowOverlay';
+import { useOverlayParams } from '../../lib/useShowOverlay';
+import { Stage } from '../../stage/stage';
+import { Steady } from '../../stage/steady';
+import type { Phase } from '../../stage/types';
+import { worlds } from '../../stage/worlds';
+import './countdown.css';
 
-const DOTS = 60;
-const FINAL_MS = 10_000;
-// A countdown that ended longer ago than this is treated as over, so reloading the page later shows the idle card.
+const REHEARSAL_MS = 180_000;
+// A countdown that ended longer ago than this is treated as over, so reloading the page later shows the idle picture.
 const LIVE_HOLD_MS = 60_000;
 const SCENE_SWITCH_DELAY_MS = 1_900;
-const RING_RADIUS = 440;
-const ARC_RADIUS = 490;
-const ARC_LENGTH = 2 * Math.PI * ARC_RADIUS;
-
-type Phase = 'idle' | 'running' | 'final' | 'live';
-
-const TUX_TRICKS: TuxAction[] = ['wave', 'type', 'say', 'dance', 'walk', 'laugh', 'jump', 'say'];
-
-// Each rise in the like count throws Tux a fish, up to this many queued at once.
-const MAX_FISH = 3;
 // A chat message with one of these throws a snowball at Tux, at most one per gap.
 const SNOWBALL_WORDS = /kar ?topu|snowball|\u2744|:snowflake:/i;
 const SNOWBALL_GAP_MS = 8_000;
+const CLOCK_SET_MS = 5_000;
+// Each rise in the like count throws Tux a fish, up to this many at once.
+const MAX_FISH = 3;
+/** Graphics resets survived before the page settles for the still picture. */
+const MAX_RESETS = 4;
+/** Pixels drawn inside the small previews of the control page, which must not take the graphics card from OBS. */
+const PREVIEW_PIXELS = 480 * 270;
 
-/**
- * Tux grooves while the clock runs and does a trick every other slot; a scene from Episodes.tsx takes over the
- * last two slots of each cycle, so tricks are counted over slots 1, 3 and 5 only and every trick gets its turn.
- * Slots follow the server clock so every source agrees.
- */
-function tuxAction(phase: Phase, now: number): TuxAction {
-  if (phase === 'idle') return 'sleep';
-  if (phase === 'final') return 'look';
-  if (phase === 'live') return 'cheer';
-  const slot = Math.floor(now / SLOT_MS);
-  const cycle = Math.floor(slot / CYCLE_SLOTS);
-  const inCycle = slot % CYCLE_SLOTS;
-  // The scene slots never start a trick: a scene shorter than its slots hands back to a plain groove.
-  if (inCycle % 2 === 0 || inCycle >= SCENE_SLOT) return 'groove';
-  return TUX_TRICKS[(cycle * 3 + (inCycle - 1) / 2) % TUX_TRICKS.length];
-}
-
-/** The box around the ink of the title, topic and start time, so scenes can route around them. */
-function inkBox(info: Element | null, vw: number): Box | null {
-  let box: Box | null = null;
-  for (const line of Array.from(info?.children ?? [])) {
-    const range = document.createRange();
-    range.selectNodeContents(line);
-    const rect = range.getBoundingClientRect();
-    if (!rect.width) continue;
-    const next = { left: rect.left / vw, top: rect.top / vw, right: rect.right / vw, bottom: rect.bottom / vw };
-    box = box
-      ? { left: Math.min(box.left, next.left), top: Math.min(box.top, next.top), right: Math.max(box.right, next.right), bottom: Math.max(box.bottom, next.bottom) }
-      : next;
-  }
-  return box;
-}
-
-/** Reads Tux's home box and the clock from the laid-out page, in vw. Offsets ignore transforms, so a moving Tux measures the same. */
-function measureStage(main: HTMLElement): Stage | null {
-  const tux = main.querySelector<HTMLElement>('.tux');
-  const clock = main.querySelector<HTMLElement>('.cd__clock');
-  if (!tux || !clock || !window.innerWidth) return null;
-  const vw = window.innerWidth / 100;
-  return {
-    portrait: window.innerHeight >= window.innerWidth,
-    height: window.innerHeight / vw,
-    tux: { x: tux.offsetLeft / vw, y: tux.offsetTop / vw, w: tux.offsetWidth / vw, h: tux.offsetHeight / vw },
-    // The dotted ring is drawn at 490 of the svg's 500 radius.
-    ring: { cx: (clock.offsetLeft + clock.offsetWidth / 2) / vw, cy: (clock.offsetTop + clock.offsetHeight / 2) / vw, r: (clock.offsetWidth / 2 / vw) * 0.98 },
-    info: inkBox(main.querySelector('.cd__info'), vw)
-  };
-}
-
-/** Measures again on resize, once the fonts are in, and whenever `layoutKey` (the text on the page) changes. */
-function useStage(main: RefObject<HTMLElement | null>, layoutKey: string): Stage | null {
-  const [stage, setStage] = useState<Stage | null>(null);
-  useLayoutEffect(() => {
-    let alive = true;
-    const update = () => alive && main.current && setStage(measureStage(main.current));
-    update();
-    void document.fonts?.ready.then(update);
-    window.addEventListener('resize', update);
-    // The title block slides back in after a final countdown; measure it again once it has landed.
-    const info = main.current?.querySelector('.cd__info');
-    const landed = (event: Event) => {
-      if (event.target === info && (event as TransitionEvent).propertyName === 'transform') update();
-    };
-    info?.addEventListener('transitionend', landed);
-    return () => {
-      alive = false;
-      window.removeEventListener('resize', update);
-      info?.removeEventListener('transitionend', landed);
-    };
-  }, [main, layoutKey]);
-  return stage;
-}
-
-/** Start times of the fish thrown to Tux, queued so one lands before the next is thrown. */
-function useFish(likes: number | null, clockOffset: number): number[] {
-  const last = useRef<number | null>(null);
-  const [starts, setStarts] = useState<number[]>([]);
-  useEffect(() => {
-    const previous = last.current;
-    last.current = likes;
-    // The first count after a (re)connect is a baseline, not new likes.
-    if (previous === null || likes === null || likes <= previous) return;
-    const at = Date.now() + clockOffset;
-    const count = Math.min(MAX_FISH, likes - previous);
-    setStarts((list) => {
-      const pending = list.filter((start) => start + FISH_MS > at);
-      let next = Math.max(at, ...pending.map((start) => start + FISH_MS));
-      const added: number[] = [];
-      for (let i = 0; i < count && pending.length + added.length < MAX_FISH; i++, next += FISH_MS) added.push(next);
-      return [...pending, ...added];
-    });
-  }, [likes, clockOffset]);
-  return starts;
-}
-
-/** Start times of snowballs: one when a new chat message asks for it, then a pause so chat cannot spam them. */
-function useSnowballs(messages: ChatMessage[], ready: boolean, clockOffset: number): number[] {
-  // The newest message already looked at; undefined until the first state arrives, which is history, not new.
-  const seen = useRef<string | null | undefined>(undefined);
-  const [starts, setStarts] = useState<number[]>([]);
-  useEffect(() => {
-    if (!ready) return;
-    const newest = messages.length ? messages[messages.length - 1].id : null;
-    const previous = seen.current;
-    seen.current = newest;
-    if (previous === undefined) return;
-    const from = previous === null ? 0 : messages.findIndex((message) => message.id === previous) + 1;
-    // The last seen message is gone (chat cleared or replaced): start over from here rather than replay history.
-    if (from === 0 && previous !== null) return;
-    if (!messages.slice(from).some((message) => SNOWBALL_WORDS.test(message.text))) return;
-    const at = Date.now() + clockOffset;
-    setStarts((list) => {
-      const last = list[list.length - 1];
-      if (last !== undefined && at - last < SNOWBALL_GAP_MS) return list;
-      return [...list.filter((start) => start + SNOWBALL_MS > at), at];
-    });
-  }, [messages, ready, clockOffset]);
-  return starts;
-}
-
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReduced(query.matches);
-    update();
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
-  return reduced;
-}
-
+type Trip = { voyage: Voyage | null; endsAt: number | null };
+type Input = Trip & { clockOffset: number; music: boolean; crowd: number; demo: boolean };
 type ObsStudio = { setCurrentScene?: (name: string) => void };
-
-function phaseOf(remaining: number | null): Phase {
-  if (remaining === null || remaining <= -LIVE_HOLD_MS) return 'idle';
-  if (remaining <= 0) return 'live';
-  return remaining <= FINAL_MS ? 'final' : 'running';
-}
-
-/** How lit each of the 60 dots is. The leading dot fades over its second so the ring drains smoothly. */
-function dotLevels(phase: Phase, remaining: number): number[] {
-  let filled: number;
-  if (phase === 'running') {
-    const secondsInMinute = (remaining / 1000) % 60;
-    filled = secondsInMinute === 0 ? DOTS : secondsInMinute;
-  } else if (phase === 'final') {
-    filled = (remaining / FINAL_MS) * DOTS;
-  } else {
-    // At zero the ring flashes full before it collapses, so the collapse is visible against the dark ground.
-    filled = DOTS;
-  }
-  return Array.from({ length: DOTS }, (_, i) => Math.max(0, Math.min(1, filled - i)));
-}
+const obs = () => (window as unknown as { obsstudio?: ObsStudio }).obsstudio;
 
 function clockText(phase: Phase, remaining: number): string {
+  if (phase !== 'running' && phase !== 'final') return '';
   const seconds = Math.ceil(remaining / 1000);
-  if (phase === 'final') return String(seconds);
-  const minutes = Math.floor(seconds / 60);
-  return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+  if (phase === 'final') return String(Math.min(FINAL_MS / 1000, seconds));
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+const LOOPBACK = ['localhost', '127.0.0.1'];
+
+/** True when any page around this one is somebody else's, which must not be able to keep the graphics card busy. */
+function framedByStranger(): boolean {
+  if (window.self === window.top) return false;
+  const here = window.location.hostname;
+  // Not every browser lists the pages above; those only name the nearest one.
+  const above = window.location.ancestorOrigins as DOMStringList | undefined;
+  try {
+    return (above ? Array.from(above) : [document.referrer]).some((page) => {
+      const { hostname } = new URL(page);
+      return hostname !== here && !(LOOPBACK.includes(hostname) && LOOPBACK.includes(here));
+    });
+  } catch {
+    return true;
+  }
+}
+
+/** A trip that only this page knows about, for looking at the show without touching the real countdown or OBS. */
+function rehearse(world: string | null): Trip {
+  const startedAt = Date.now();
+  let seed = startedAt >>> 0;
+  for (let i = 0; world && i < 500 && route(seed, 1)[0] !== world; i++) seed++;
+  return { voyage: { startedAt, seed }, endsAt: startedAt + REHEARSAL_MS };
+}
+
+/** Everybody in chat except the streamer. */
+function countCrowd(messages: ChatMessage[]): number {
+  return new Set(messages.filter((m) => !m.badges?.some((b) => b.type === 'owner')).map((m) => m.authorChannelId || m.author)).size;
+}
+
+/**
+ * Draws the stage on every frame and reports the phase, which is all React has to know. `flat` means that this browser
+ * cannot (or should not) draw it; the page then shows a still picture with a plain clock.
+ */
+function useStage(canvas: RefObject<HTMLCanvasElement | null>, input: RefObject<Input>) {
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [digits, setDigits] = useState('');
+  const [ready, setReady] = useState(false);
+  const [flat, setFlat] = useState(false);
+  const [epoch, setEpoch] = useState(0);
+  const stage = useRef<Stage | null>(null);
+  /** The countdown this page saw running. Only that one may stay on the live picture or switch scenes. */
+  const watched = useRef<number | null>(null);
+
+  useEffect(() => {
+    const preview = window.self !== window.top;
+    const calm = !obs() && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (flat || calm || epoch > MAX_RESETS || framedByStranger() || !Stage.supported()) setFlat(true);
+    else {
+      try {
+        stage.current = new Stage(canvas.current!, worlds, preview ? PREVIEW_PIXELS : undefined);
+      } catch (error) {
+        console.error('The 3D stage did not start', error);
+        setFlat(true);
+      }
+    }
+    const el = canvas.current, view = stage.current, steady = new Steady();
+    let raf = 0, last = 0, treat = -1, turn = 0, retry: ReturnType<typeof setTimeout> | undefined;
+
+    const tick = (draw: boolean) => {
+      last = performance.now();
+      const { voyage, endsAt, clockOffset, music, crowd, demo } = input.current;
+      const now = steady.read(Date.now() + clockOffset);
+      const remaining = endsAt === null ? null : endsAt - now;
+      let next: Phase = 'idle';
+      if (remaining !== null && remaining > 0) {
+        // A little early, so that "start in 10 seconds" never flashes up as 00:11 first.
+        next = remaining <= FINAL_MS + 150 ? 'final' : 'running';
+        watched.current = endsAt;
+      } else if (remaining !== null && (remaining > -LIVE_HOLD_MS || watched.current === endsAt)) next = 'live';
+      setPhase(next);
+      const text = clockText(next, remaining ?? 0);
+      if (!view) return setDigits(text);
+      const since = demo && voyage ? Math.max(0, now - voyage.startedAt) : 0;
+      view.input = { voyage, endsAt, phase: next, digits: text, music, crowd: crowd + Math.min(14, Math.floor(since / 6000)) };
+      if (since > 12_000 && next === 'running' && Math.floor(since / 14_000) !== treat) {
+        treat = Math.floor(since / 14_000);
+        view.react(treat % 2 ? 'snowball' : 'fish');
+      }
+      try {
+        view.frame(now, draw);
+      } catch (error) {
+        // Only the launch pad gets here; every other world is replaced by the stage itself.
+        console.error('The 3D stage failed', error);
+        return setFlat(true);
+      }
+      if (draw && view.ready) setReady(true);
+    };
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      if (!preview || turn++ % 3 === 0) tick(true);
+    };
+    raf = requestAnimationFrame(loop);
+    // A hidden OBS source gets no frames. Keep loading and moving on, so the right world is there when its scene opens.
+    const heartbeat = setInterval(() => performance.now() - last > 900 && tick(false), 1000);
+    const resize = () => view?.resize();
+    const lost = (event: Event) => {
+      event.preventDefault();
+      cancelAnimationFrame(raf);
+      clearInterval(heartbeat);
+      setReady(false);
+      view?.dispose();
+      retry = setTimeout(() => setEpoch((n) => n + 1), 1000);
+    };
+    window.addEventListener('resize', resize);
+    el?.addEventListener('webglcontextlost', lost);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearInterval(heartbeat);
+      clearTimeout(retry);
+      window.removeEventListener('resize', resize);
+      el?.removeEventListener('webglcontextlost', lost);
+      view?.dispose();
+      stage.current = null;
+    };
+  }, [canvas, input, epoch, flat]);
+
+  return { stage, phase, digits, ready, flat, epoch, watched };
+}
+
+/** Throws what viewers send: a snowball for the word in chat, a fish for a like. */
+function useReactions(stage: RefObject<Stage | null>, messages: ChatMessage[], likes: number | null, active: boolean) {
+  const seen = useRef<{ id: string | undefined; likes: number | null; snowAt: number } | null>(null);
+  useEffect(() => {
+    const id = messages[messages.length - 1]?.id, before = seen.current;
+    seen.current = { id, likes, snowAt: before?.snowAt ?? 0 };
+    if (!before || !active) return;
+    const from = messages.findIndex((m) => m.id === before.id) + 1;
+    // After a reconnect the last seen message may be gone; the rest is then old news.
+    const fresh = from > 0 || !before.id ? messages.slice(from) : [];
+    if (Date.now() - before.snowAt > SNOWBALL_GAP_MS && fresh.some((m) => SNOWBALL_WORDS.test(m.text))) {
+      seen.current.snowAt = Date.now();
+      stage.current?.react('snowball');
+    }
+    const fish = likes !== null && before.likes !== null ? Math.min(MAX_FISH, likes - before.likes) : 0;
+    for (let i = 0; i < fish; i++) stage.current?.react('fish');
+  }, [stage, messages, likes, active]);
+}
+
+/** Shrinks the title block until it fits, whatever title was typed in. */
+function useFit(block: RefObject<HTMLElement | null>, content: string) {
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = block.current;
+      if (!el) return;
+      let scale = 1;
+      el.style.setProperty('--fit', '1');
+      while (el.scrollHeight > el.clientHeight + 1 && scale > 0.35) el.style.setProperty('--fit', String((scale *= 0.94)));
+    };
+    fit();
+    void document.fonts?.ready.then(fit);
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [block, content]);
 }
 
 export default function CountdownPage() {
   const params = useOverlayParams();
   const { show, messages, clockOffset } = useEvents();
   const countdown = show?.countdown;
-  const endsAt = countdown?.endsAt ?? null;
-  const now = useNow(clockOffset, endsAt !== null && endsAt - (Date.now() + clockOffset) > -LIVE_HOLD_MS);
-  const remaining = endsAt === null ? null : endsAt - now;
-  // A page that watched this countdown reach zero keeps the live card; only a later reload falls back to idle.
-  const [watchedZero, setWatchedZero] = useState<number | null>(null);
-  const basePhase = phaseOf(remaining);
-  const phase = basePhase === 'idle' && endsAt !== null && remaining !== null && remaining <= 0 && watchedZero === endsAt ? 'live' : basePhase;
   const text = showText(params?.get('lang') ?? null);
-  const scene = params?.get('scene') ?? '';
-  const main = useRef<HTMLElement>(null);
-  const stage = useStage(main, `${phase}|${countdown?.title ?? ''}|${countdown?.topic ?? ''}`);
-  const reducedMotion = useReducedMotion();
-  const fish = useFish(show?.likes.count ?? null, clockOffset);
-  const snowballs = useSnowballs(messages, show !== null, clockOffset);
-  const startedAt = endsAt === null ? 0 : endsAt - (countdown?.durationMs ?? 0);
-  const animate = phase === 'running' && endsAt !== null && !reducedMotion;
-  const episode = animate && endsAt !== null ? episodeAt(now, endsAt, startedAt) : null;
-  // Reactions wait for no one: one that lands during a scene is simply skipped.
-  const active = (starts: number[], length: number) => starts.map((start) => now - start).find((t) => t >= 0 && t < length);
-  const fishT = active(fish, FISH_MS);
-  const snowballT = active(snowballs, SNOWBALL_MS);
-  let play: Scene | null = null;
-  if (stage && episode) play = playEpisode(episode, stage);
-  else if (stage && animate && snowballT !== undefined) play = snowballScene(snowballT, stage);
-  else if (stage && animate && fishT !== undefined) play = fishScene(fishT, stage);
+
+  const demo = params?.get('demo') === '1', demoWorld = params?.get('world') ?? null;
+  const [rehearsal, setRehearsal] = useState<Trip>({ voyage: null, endsAt: null });
+  useEffect(() => {
+    if (!demo) return;
+    const start = () => setRehearsal(rehearse(demoWorld));
+    start();
+    const again = setInterval(start, REHEARSAL_MS + 20_000);
+    return () => clearInterval(again);
+  }, [demo, demoWorld]);
+  const { voyage, endsAt } = demo ? rehearsal : { voyage: countdown?.voyage ?? null, endsAt: countdown?.endsAt ?? null };
+
+  const crowd = useMemo(() => countCrowd(messages), [messages]);
+  const input = useRef<Input>({ voyage: null, endsAt: null, clockOffset: 0, music: false, crowd: 0, demo: false });
+  // A late message makes the server's clock look slower than it is, so the highest reading is the best one. A lower one
+  // counts when the clock of this computer was moved by as much (`wall`: that clock against one that only runs), or when
+  // all readings stay low for a while.
+  const offset = useRef<{ value: number; wall: number } | null>(null), low = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (!show) return;
+    const known = offset.current, at = performance.now(), wall = Date.now() - at;
+    const drop = known ? known.value - clockOffset : 0;
+    if (known && drop <= 1000) {
+      low.current = null;
+      offset.current = { value: Math.max(known.value, clockOffset), wall };
+    } else if (!known || Math.abs(wall - known.wall - drop) < 1000 || at - (low.current ??= at) > CLOCK_SET_MS) {
+      low.current = null;
+      offset.current = { value: clockOffset, wall };
+    }
+  }, [show, clockOffset]);
+  useLayoutEffect(() => {
+    input.current = { voyage, endsAt, clockOffset: demo ? 0 : offset.current?.value ?? 0, music: !!show?.music, crowd, demo };
+  });
+
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const { stage, phase, digits, ready, flat, epoch, watched } = useStage(canvas, input);
+  useReactions(stage, messages, show?.likes.count ?? null, phase === 'running');
 
   // Switch scenes only after this page watched the countdown run out, never on a reload after the fact.
-  const sawRunning = useRef(false);
+  const scene = demo ? '' : params?.get('scene') ?? '';
+  const switched = useRef<number | null>(null);
   useEffect(() => {
-    if (phase === 'idle') sawRunning.current = false;
-    if (phase === 'running' || phase === 'final') sawRunning.current = true;
-    if (phase !== 'live' || !sawRunning.current) return;
-    sawRunning.current = false;
-    setWatchedZero(endsAt);
-    if (!scene) return;
+    if (phase !== 'live' || !scene || endsAt === null || watched.current !== endsAt || switched.current === endsAt) return;
     const timer = setTimeout(() => {
-      const obs = (window as unknown as { obsstudio?: ObsStudio }).obsstudio;
-      obs?.setCurrentScene?.(scene);
+      switched.current = endsAt;
+      obs()?.setCurrentScene?.(scene);
     }, SCENE_SWITCH_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [phase, scene, endsAt]);
+  }, [phase, scene, endsAt, watched]);
 
-  const levels = dotLevels(phase, remaining ?? 0);
-  const progress = phase === 'running' && countdown?.durationMs ? Math.min(1, (remaining ?? 0) / countdown.durationMs) : phase === 'final' ? 0 : 1;
-  const digits = remaining !== null && (phase === 'running' || phase === 'final') ? clockText(phase, remaining) : '';
-  const second = remaining !== null ? Math.ceil(remaining / 1000) : 0;
-  const startsAt = endsAt !== null ? new Date(endsAt).toLocaleTimeString(text.locale, { hour: '2-digit', minute: '2-digit' }) : '';
+  const title = countdown?.title || text.soon, topic = countdown?.topic ?? '';
+  const startsAt = endsAt === null ? '' : new Date(endsAt).toLocaleTimeString(text.locale, { hour: '2-digit', minute: '2-digit' });
+  const when = phase === 'running' ? text.startsAt(startsAt) : phase === 'idle' && countdown?.title ? text.soon : '';
+  const block = useRef<HTMLElement>(null);
+  useFit(block, `${phase}|${title}|${topic}|${when}`);
 
   return (
-    <main ref={main} className={`cd cd--${phase}`}>
-      <link rel="stylesheet" href={FONT_HREF} precedence="default" />
-      <div className="cd__glow" />
-      {!reducedMotion && <Snowfall />}
-      {stage && <SnowBank ground={groundOf(stage)} depth={stage.portrait ? 2.6 : stage.height - groundOf(stage)} />}
-      <EpisodeSprites scene={play} back />
-
-      <div className="cd__clock">
-        <svg className="cd__ring" viewBox="-500 -500 1000 1000" aria-hidden="true">
-          <circle className="cd__track" r={ARC_RADIUS} />
-          <circle
-            className="cd__arc"
-            r={ARC_RADIUS}
-            strokeDasharray={ARC_LENGTH}
-            strokeDashoffset={ARC_LENGTH * (1 - progress)}
-            transform="rotate(-90)"
-          />
-          <g key={phase === 'final' ? `pulse-${second}` : phase} className={`cd__dots ${phase === 'final' ? 'cd__dots--pulse' : ''}`}>
-            {levels.map((level, i) => {
-              const angle = (i / DOTS) * 2 * Math.PI;
-              return (
-                <circle
-                  key={i}
-                  cx={Math.sin(angle) * RING_RADIUS}
-                  cy={-Math.cos(angle) * RING_RADIUS}
-                  r={i % 5 === 0 ? 13 : 9}
-                  className="cd__dot"
-                  style={{ ['--lit' as string]: level }}
-                />
-              );
-            })}
-          </g>
-          {Array.from({ length: 12 }, (_, i) => (
-            <line key={i} className="cd__tick" x1="0" y1={-392} x2="0" y2={-372} transform={`rotate(${i * 30})`} />
-          ))}
-        </svg>
-
-        <div className="cd__digits" aria-live="off">
-          {digits.split('').map((char, i) =>
-            char === ':' ? (
-              <span key={`colon-${i}`} className="cd__colon">:</span>
-            ) : (
-              <span key={`${i}-${char}`} className="cd__digit">{char}</span>
-            )
-          )}
-        </div>
-        <div className="cd__live">{text.live}</div>
-      </div>
-
-
-      <section className="cd__info">
-        <h1 className="cd__title">{countdown?.title || text.soon}</h1>
-        {countdown?.topic && <p className="cd__topic">{countdown.topic}</p>}
-        {(phase === 'running' || countdown?.title) && <p className="cd__when">{phase === 'running' ? text.startsAt(startsAt) : text.soon}</p>}
+    <main className={`soon soon--${phase}${ready ? ' soon--ready' : ''}`}>
+      {!flat && <canvas key={epoch} ref={canvas} className="soon__stage" aria-hidden="true" />}
+      {flat && digits && <div className="soon__clock">{digits}</div>}
+      <section ref={block} className="soon__text">
+        <h1 className="soon__title">{title}</h1>
+        {topic && <p className="soon__topic">{topic}</p>}
+        {when && <p className="soon__when">{when}</p>}
       </section>
-
-      <Tux
-        action={play ? play.tux.action : tuxAction(phase, now)}
-        line={TUX_LINES[Math.floor(now / (SLOT_MS * 2)) % TUX_LINES.length]}
-        className={play ? 'tux--roaming' : ''}
-        style={play ? tuxStyle(play.tux) : undefined}
-        gaze={play?.tux.gaze}
-        rider={play?.tux.rider && stage ? <BugRider flying={play.tux.rider === 'bug-flying'} stage={stage} /> : null}
-        headphones={!!show?.music && phase !== 'idle'}
-      />
-
-      <EpisodeSprites scene={play} back={false} />
+      <p className="soon__live">{text.live}</p>
     </main>
   );
 }

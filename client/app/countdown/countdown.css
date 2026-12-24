@@ -1,0 +1,156 @@
+@font-face {
+  font-family: 'Dela Gothic One';
+  src: url('/stage/dela-gothic-one.woff2') format('woff2');
+  font-display: block;
+}
+@font-face {
+  font-family: 'Gabarito';
+  src: url('/stage/gabarito-700.woff2') format('woff2');
+  font-weight: 700;
+  font-display: block;
+}
+
+.soon {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  /* A still of the launch pad: seen while the 3D picture loads, and for good in a browser that cannot draw it. */
+  background: #6d8fa6 url('/stage/still-wide.webp') center / cover;
+  color: #fff;
+  font-family: 'Gabarito', sans-serif;
+  font-weight: 700;
+}
+.soon__stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  opacity: 0;
+}
+.soon--ready .soon__stage {
+  opacity: 1;
+  transition: opacity 0.8s ease;
+}
+
+/* No 3D in this browser: a plain clock. */
+.soon__clock {
+  position: absolute;
+  left: 7.4vw;
+  top: 50vh;
+  transform: translateY(-50%);
+  font: 400 11.6vw / 1 'Dela Gothic One', sans-serif;
+  text-shadow: 0 0.2vw 0.4vw rgb(0 0 0 / 0.4), 0 0.5vw 3vw rgb(0 0 0 / 0.35);
+}
+
+/*
+ * The clock is part of the 3D picture; the words hang under it. In the wide frame the sponsor card sits above this column
+ * and the music card below it, so it keeps to the middle.
+ */
+.soon__text {
+  position: absolute;
+  left: 7.4vw;
+  top: calc(50vh + 7.2vw);
+  width: 34vw;
+  max-height: 14.5vw;
+  --fit: 1;
+  text-shadow: 0 0.12vw 0.2vw rgb(0 0 0 / 0.55), 0 0.3vw 1.6vw rgb(0 0 0 / 0.45);
+  transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.3, 0, 0.2, 1);
+}
+.soon__title {
+  margin: 0;
+  font: 400 calc(2.35vw * var(--fit)) / 1.16 'Dela Gothic One', sans-serif;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.soon__topic,
+.soon__when {
+  margin: calc(0.7vw * var(--fit)) 0 0;
+  font-size: calc(1.8vw * var(--fit));
+  line-height: 1.2;
+}
+.soon--final .soon__text,
+.soon--live .soon__text {
+  opacity: 0;
+  transform: translateY(2vw);
+}
+
+/* Nothing is counting: the title takes the place of the clock. */
+.soon--idle .soon__text {
+  top: 50vh;
+  transform: translateY(-50%);
+  width: 40vw;
+  max-height: 26vw;
+}
+.soon--idle .soon__title {
+  font-size: calc(3.7vw * var(--fit));
+}
+.soon--idle .soon__when,
+.soon--idle .soon__topic {
+  font-size: calc(1.9vw * var(--fit));
+}
+
+.soon__live {
+  position: absolute;
+  left: 7.4vw;
+  top: 50vh;
+  margin: 0;
+  font: 400 7.2vw / 1 'Dela Gothic One', sans-serif;
+  text-shadow: 0 0.2vw 0.4vw rgb(0 0 0 / 0.4), 0 0.5vw 3vw rgb(0 0 0 / 0.35);
+  opacity: 0;
+  transform: translateY(-50%) scale(0.7);
+  transform-origin: 0 50%;
+}
+.soon--live .soon__live {
+  opacity: 1;
+  transform: translateY(-50%);
+  transition: opacity 0.25s ease 0.35s, transform 0.75s cubic-bezier(0.2, 1.6, 0.35, 1) 0.35s;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .soon {
+    background-image: url('/stage/still-tall.webp');
+  }
+  .soon__clock {
+    left: 0;
+    width: 100%;
+    top: 22vh;
+    text-align: center;
+    font-size: 25vw;
+  }
+  .soon__text {
+    left: 8vw;
+    width: 84vw;
+    top: 30.5vh;
+    max-height: 26vw;
+    text-align: center;
+  }
+  .soon__title {
+    font-size: calc(5.3vw * var(--fit));
+  }
+  .soon__topic,
+  .soon__when {
+    font-size: calc(4.5vw * var(--fit));
+    margin-top: calc(1.6vw * var(--fit));
+  }
+  .soon--idle .soon__text {
+    top: 25vh;
+    width: 84vw;
+    max-height: 60vw;
+  }
+  .soon--idle .soon__title {
+    font-size: calc(8.4vw * var(--fit));
+  }
+  .soon--idle .soon__when,
+  .soon--idle .soon__topic {
+    font-size: calc(4.8vw * var(--fit));
+  }
+  .soon__live {
+    left: 0;
+    width: 100%;
+    top: 25vh;
+    text-align: center;
+    font-size: 14.5vw;
+    transform-origin: 50% 50%;
+  }
+}

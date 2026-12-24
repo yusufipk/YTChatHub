@@ -8,7 +8,7 @@ import type { SavedSession } from './show';
  * brings the dashboard back as it was (messages and the outro credits). Connecting to another live id replaces it.
  */
 
-export type SavedChat = { liveId: string; savedAt: number; messages: ChatMessage[]; session: SavedSession };
+export type SavedChat = { liveId: string; savedAt: number; messages: ChatMessage[]; session: SavedSession; shown: string[] };
 
 const SAVE_DELAY_MS = 2000;
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
@@ -32,7 +32,8 @@ export function createChatHistory(dataDir: string, collect: () => Omit<SavedChat
         liveId,
         savedAt: Number(saved.savedAt) || 0,
         messages: saved.messages.filter((m) => m && typeof m.id === 'string' && typeof m.author === 'string' && typeof m.text === 'string').map(sanitize),
-        session: validSession ? session : { messages: 0, chatters: [], supporters: [] }
+        session: validSession ? session : { messages: 0, chatters: [], supporters: [] },
+        shown: Array.isArray(saved.shown) ? saved.shown.filter((id): id is string => typeof id === 'string') : []
       };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn(`[History] Ignoring unreadable ${file}: ${(error as Error).message}`);

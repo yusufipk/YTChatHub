@@ -6,7 +6,7 @@ import { existsSync } from 'fs';
 import path from 'path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ChatMessage, ConnectionStatus, Poll, ServerEvent } from '@shared/chat';
-import { bootstrapInnertube, fetchStats, type IngestionContext } from './ingestion/youtubei';
+import { bootstrapInnertube, fetchStats, type IngestionContext, type ViewerUpdate } from './ingestion/youtubei';
 import { giftPricesStatus, initGiftPrices } from './ingestion/giftCatalog';
 import { registerImageProxy } from './imageProxy';
 import { extractLiveId } from './liveId';
@@ -70,9 +70,12 @@ export async function startBackend() {
   const bus: Bus = new EventEmitter();
   const mockEnabled = process.env.MOCK_CHAT === '1';
   let selection: ChatMessage | null = null;
+  // Messages put on the overlay during this stream, so every dashboard (and a reload) can mark them as already shown.
+  const shown = new Set<string>();
   let poll: Poll | null = null;
   let status: ConnectionStatus = { state: 'disconnected', liveId: null, title: null, error: null };
   let ingestion: IngestionContext | null = null;
+  let broadcastEnded = false;
   let retryTimer: NodeJS.Timeout | null = null;
   let mockTimer: NodeJS.Timeout | null = null;
   // Bumped whenever the active connection changes so a bootstrap that resolves late is discarded.
@@ -92,7 +95,7 @@ export async function startBackend() {
       const { likes, viewers } = await fetchStats(ctx);
       // A reconnect while the request was in flight makes the answer belong to the old stream.
       if (gen !== generation) return null;
-      if (viewers !== null) show.setViewers(viewers);
+      updateViewers(viewers);
       return likes;
     }
   });
@@ -114,7 +117,7 @@ export async function startBackend() {
     }
   };
   const history = createChatHistory(dataDir, () =>
-    historyLiveId ? { liveId: historyLiveId, messages: store, session: show.exportSession() } : null
+    historyLiveId ? { liveId: historyLiveId, messages: store, session: show.exportSession(), shown: shownIds() } : null
   );
 
   // Node runs as PID 1 in the container and has no default SIGTERM handler, so save the last seconds of chat here.
@@ -125,9 +128,18 @@ export async function startBackend() {
     });
   }
 
+  function updateViewers(count: ViewerUpdate) {
+    // A late chat action must not bring the counter back after the watch page confirmed the end.
+    if (broadcastEnded || count === undefined) return;
+    broadcastEnded = count === null;
+    show.setViewers(count);
+  }
+
   /** Starts recording a stream: restores its saved chat when it is the one recorded last, otherwise starts clean. */
   function beginStream(liveId: string) {
     detach();
+    broadcastEnded = false;
+    show.setViewers(null);
     history.flush();
     const saved = history.load(liveId);
     clearStore();
@@ -139,6 +151,8 @@ export async function startBackend() {
       trimMessages(store);
       expectReplays();
       emit({ type: 'messages', messages: store });
+      for (const id of saved.shown) shown.add(id);
+      emit({ type: 'shown', ids: shownIds() });
       show.importSession(saved.session);
       console.log(`[Backend] Restored ${store.length} messages of ${liveId}`);
     } else {
@@ -171,9 +185,22 @@ export async function startBackend() {
     emit({ type: 'message', message });
   }
 
+  /** Only ids still in the store: trimmed messages cannot be shown again, so their ids would only pile up. */
+  function shownIds(): string[] {
+    if (shown.size === 0) return [];
+    const kept = new Set(store.map((message) => message.id));
+    for (const id of shown) if (!kept.has(id)) shown.delete(id);
+    return [...shown];
+  }
+
   function setSelection(message: ChatMessage | null) {
     selection = message;
     emit({ type: 'selection', message });
+    if (message && !shown.has(message.id)) {
+      shown.add(message.id);
+      emit({ type: 'shown', ids: shownIds() });
+      if (historyLiveId) history.schedule();
+    }
   }
 
   function setPoll(next: Poll | null) {
@@ -183,6 +210,7 @@ export async function startBackend() {
 
   function clearStore() {
     store.length = 0;
+    shown.clear();
     emit({ type: 'clear' });
     if (selection) setSelection(null);
     if (poll) setPoll(null);
@@ -214,7 +242,7 @@ export async function startBackend() {
   function detach() {
     generation += 1;
     show.stopLikes();
-    show.setViewers(null);
+    // Automatic retries stay on this stream. Keep its last reading until a new one arrives.
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;
@@ -231,6 +259,7 @@ export async function startBackend() {
   }
 
   function idle(patch: Partial<ConnectionStatus>) {
+    show.setViewers(null);
     history.flush();
     historyLiveId = null;
     setStatus({ state: 'disconnected', ...patch });
@@ -262,12 +291,14 @@ export async function startBackend() {
 
     let ctx: IngestionContext;
     try {
-      ctx = await bootstrapInnertube(liveId);
+      ctx = await bootstrapInnertube(liveId, (count) => {
+        if (gen === generation) updateViewers(count);
+      });
     } catch (error) {
       if (gen !== generation) return false;
       const reason = errorText(error);
       console.error(`[Backend] Failed to connect to ${liveId}: ${reason}`);
-      if (attempt === 0) idle({ error: reason });
+      if (attempt === 0 || broadcastEnded) idle({ error: reason });
       else scheduleRetry(liveId, attempt + 1, reason);
       return false;
     }
@@ -279,13 +310,12 @@ export async function startBackend() {
     ingestion = ctx;
     ctx.emitter.on('message', pushMessage);
     ctx.emitter.on('poll', setPoll);
-    ctx.emitter.on('viewers', (count) => show.setViewers(count));
+    ctx.emitter.on('viewers', updateViewers);
     // youtubei.js retries a failed poll itself, 10 times 2s apart, and emits `end` when it gives up; only then rebuild the session.
     ctx.emitter.on('end', () => scheduleRetry(liveId, 1, 'live chat ended'));
     ctx.emitter.on('error', (error) => console.warn(`[Backend] Live chat poll error, library will retry: ${errorText(error)}`));
     setStatus({ state: 'live', liveId, title: ctx.title, error: null });
     show.startLikes(ctx.likeCount);
-    show.setViewers(ctx.viewerCount);
     console.log(`[Backend] Connected to ${liveId}${ctx.title ? ` (${ctx.title})` : ''}`);
     return true;
   }
@@ -371,7 +401,7 @@ export async function startBackend() {
       }
       ws.send(JSON.stringify(event));
     };
-    send({ type: 'init', status, messages: store, selection, poll, show: show.snapshot(), gifts: giftPricesStatus() });
+    send({ type: 'init', status, messages: store, selection, shown: shownIds(), poll, show: show.snapshot(), gifts: giftPricesStatus() });
     bus.on('event', send);
     let alive = true;
     ws.on('pong', () => (alive = true));
@@ -397,6 +427,9 @@ export async function startBackend() {
   // Production serves the exported Next.js client; in dev the client runs on its own port.
   const clientDir = path.resolve(process.cwd(), 'client/out');
   if (existsSync(clientDir)) {
+    // Other sites must not put these pages into a frame: the countdown keeps a graphics card busy and the dashboard has buttons.
+    const frames = `frame-ancestors 'self' ${CORS_ORIGINS.join(' ')}`;
+    fastify.addHook('onRequest', async (_request, reply) => { reply.header('Content-Security-Policy', frames); });
     await fastify.register(fastifyStatic, { root: clientDir, index: ['index.html'], redirect: true });
     fastify.get('/', (_request, reply) => reply.redirect('/dashboard/'));
     console.log(`[Backend] Serving client from ${clientDir}`);

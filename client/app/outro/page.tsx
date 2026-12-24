@@ -47,7 +47,7 @@ export default function OutroPage() {
   return (
     <main className={`ou ${outro?.startedAt ? 'ou--rolling' : ''}`}>
       <link rel="stylesheet" href={FONT_HREF} precedence="default" />
-      <div className="cd__glow" />
+      <div className="ou__glow" />
       <section className="ou__thanks">
         <h1 className="ou__title">{text.thanks}</h1>
         <p className="ou__see">{text.see}</p>

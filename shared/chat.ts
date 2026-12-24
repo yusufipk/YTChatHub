@@ -81,12 +81,14 @@ export type ConnectionStatus = {
  * `init` is sent once per connection with the full current state; the rest are deltas.
  */
 export type ServerEvent =
-  | { type: 'init'; status: ConnectionStatus; messages: ChatMessage[]; selection: ChatMessage | null; poll: Poll | null; show: ShowState; gifts: GiftPricesStatus }
+  | { type: 'init'; status: ConnectionStatus; messages: ChatMessage[]; selection: ChatMessage | null; shown: string[]; poll: Poll | null; show: ShowState; gifts: GiftPricesStatus }
   | { type: 'gifts'; gifts: GiftPricesStatus }
   /** Replaces the whole message list, used when a saved stream is restored. */
   | { type: 'messages'; messages: ChatMessage[] }
   | { type: 'message'; message: ChatMessage }
   | { type: 'selection'; message: ChatMessage | null }
+  /** Ids of every message put on the overlay during this stream, replaced as a whole. */
+  | { type: 'shown'; ids: string[] }
   | { type: 'poll'; poll: Poll | null }
   | { type: 'status'; status: ConnectionStatus }
   | { type: 'show'; show: ShowState }

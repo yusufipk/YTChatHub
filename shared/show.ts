@@ -1,3 +1,5 @@
+import type { Voyage } from './voyage';
+
 /** Stream furniture driven from the control page: countdown, like goal, sponsor card and outro. */
 
 export type Supporter = {
@@ -20,8 +22,10 @@ export type ShowState = {
   countdown: {
     /** Epoch ms the countdown reaches zero; null when no countdown is running. */
     endsAt: number | null;
-    /** Total length of the current countdown, adjusted when it is shifted. Drives the progress arc. */
+    /** Total length of the current countdown, adjusted when it is shifted. */
     durationMs: number;
+    /** The trip the countdown page shows; null when the countdown never had one (stopped, or started in its last seconds). */
+    voyage: Voyage | null;
     title: string;
     topic: string;
   };

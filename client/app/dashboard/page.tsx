@@ -21,7 +21,7 @@ function matches(message: ChatMessage, needle: string): boolean {
 }
 
 export default function DashboardPage() {
-  const { stream, status, messages, selection, poll, gifts } = useEvents();
+  const { stream, status, messages, selection, shown, poll, gifts } = useEvents();
   const t = useStrings();
   const [search, setSearch] = useState('');
   const [paused, setPaused] = useState(false);
@@ -30,7 +30,6 @@ export default function DashboardPage() {
   const [busy, setBusy] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const shownBefore = useRef(new Set<string>());
   const searchRef = useRef<HTMLInputElement>(null);
 
   const toast = useCallback((text: string) => {
@@ -45,7 +44,6 @@ export default function DashboardPage() {
         if (selection?.id === message.id) {
           await api.clearSelection();
         } else {
-          shownBefore.current.add(message.id);
           await api.select(message.id);
         }
       } catch (error) {
@@ -68,7 +66,6 @@ export default function DashboardPage() {
     setConnectError(null);
     try {
       await api.connect(liveId);
-      shownBefore.current.clear();
     } catch (error) {
       setConnectError((error as Error).message);
     } finally {
@@ -126,7 +123,7 @@ export default function DashboardPage() {
       key={message.id}
       message={message}
       selected={selection?.id === message.id}
-      wasSelected={selection?.id !== message.id && shownBefore.current.has(message.id)}
+      wasSelected={selection?.id !== message.id && shown.has(message.id)}
       onSelect={select}
       onLink={setLinkToOpen}
     />

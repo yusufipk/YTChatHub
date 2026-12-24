@@ -1,10 +1,8 @@
 /*
- * Show overlays: countdown, like goal, sponsor card, now playing, outro, plus the control page.
- * Overlays are sized in vw so a 1920×1080 or 3840×2160 browser source renders the same layout.
- * The countdown sits on the vertical centre line; a portrait source (the vertical canvas) gets its own stacked layout.
+ * Show overlays: like goal, sponsor card, now playing, outro, plus the control page. The countdown has its own file.
+ * Overlays are sized in vw so a 1920x1080 or 3840x2160 browser source renders the same layout.
  */
 
-.cd,
 .ou,
 .lg,
 .sp,
@@ -21,559 +19,11 @@
   color: var(--cd-ink);
 }
 
-/* ---------- Countdown ---------- */
-
-.cd,
 .ou {
   position: fixed;
   inset: 0;
   overflow: hidden;
   background: var(--cd-bg);
-}
-
-.cd__glow {
-  position: absolute;
-  left: 32vw;
-  top: 28.125vw;
-  width: 70vw;
-  height: 70vw;
-  transform: translate(-50%, -50%);
-  background: radial-gradient(closest-side, rgba(185, 179, 246, 0.13), rgba(185, 179, 246, 0) 70%);
-  transition: left 0.9s cubic-bezier(0.7, 0, 0.2, 1), top 0.9s cubic-bezier(0.7, 0, 0.2, 1), opacity 0.9s ease;
-  opacity: 0.8;
-  pointer-events: none;
-}
-
-.cd--final .cd__glow,
-.cd--live .cd__glow {
-  left: 50vw;
-  top: 28.125vw;
-  opacity: 1;
-}
-
-.cd__clock {
-  position: absolute;
-  left: 17vw;
-  top: 13.125vw;
-  width: 30vw;
-  height: 30vw;
-  transition: transform 0.9s cubic-bezier(0.7, 0, 0.2, 1);
-}
-
-.cd--final .cd__clock,
-.cd--live .cd__clock {
-  transform: translate(18vw, 0) scale(1.18);
-}
-
-.cd__ring {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.cd__track {
-  fill: none;
-  stroke: var(--cd-dim);
-  stroke-width: 3;
-}
-
-.cd__arc {
-  fill: none;
-  stroke: var(--cd-lilac);
-  stroke-width: 5;
-  stroke-linecap: round;
-  opacity: 0.55;
-}
-
-.cd__dot {
-  /* --lit runs 0..1: off dots stay visible as dim slate so the ring keeps its shape. */
-  fill: color-mix(in srgb, var(--cd-lilac) calc(var(--lit) * 100%), var(--cd-dim));
-}
-
-.cd__tick {
-  stroke: var(--cd-tick);
-  stroke-width: 5;
-  stroke-linecap: round;
-}
-
-.cd__dots {
-  transform-origin: 0 0;
-}
-
-.cd__dots--pulse {
-  animation: cd-pulse 1s cubic-bezier(0.2, 0.7, 0.3, 1);
-}
-
-@keyframes cd-pulse {
-  0% {
-    transform: scale(1.045);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-/* At zero the ring collapses into the centre and the live line takes its place.
-   A keyframe animation rather than a transition, so it plays even if the group is remounted. */
-.cd--live .cd__dots {
-  animation: cd-collapse 0.75s cubic-bezier(0.6, 0, 0.8, 0.25) both;
-}
-
-@keyframes cd-collapse {
-  0% {
-    transform: scale(1.06);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(0) rotate(120deg);
-    opacity: 0;
-  }
-}
-
-.cd--live .cd__arc,
-.cd--live .cd__track,
-.cd--live .cd__tick {
-  opacity: 0;
-  transition: opacity 0.4s ease;
-}
-
-.cd__digits {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--display);
-  font-weight: 800;
-  font-size: 8.4vw;
-  line-height: 1;
-  letter-spacing: 0.01em;
-  font-variant-numeric: tabular-nums;
-}
-
-.cd__digit {
-  display: inline-block;
-  width: 0.56em;
-  text-align: center;
-  animation: cd-roll 0.42s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-@keyframes cd-roll {
-  from {
-    transform: translateY(-0.22em);
-    opacity: 0;
-  }
-  to {
-    transform: none;
-    opacity: 1;
-  }
-}
-
-.cd__colon {
-  display: inline-block;
-  width: 0.3em;
-  text-align: center;
-  color: var(--cd-muted);
-  transform: translateY(-0.06em);
-}
-
-.cd--final .cd__digits {
-  font-size: 13vw;
-}
-
-.cd--final .cd__digit {
-  width: auto;
-  animation: cd-drop 1s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-@keyframes cd-drop {
-  0% {
-    transform: scale(1.35);
-    opacity: 0;
-  }
-  25% {
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-.cd__live {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--display);
-  font-weight: 800;
-  font-size: 6.2vw;
-  white-space: nowrap;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.cd--live .cd__live {
-  animation: cd-live 1s cubic-bezier(0.2, 0.8, 0.2, 1) 0.45s both;
-}
-
-@keyframes cd-live {
-  from {
-    opacity: 0;
-    letter-spacing: 0.35em;
-  }
-  to {
-    opacity: 1;
-    letter-spacing: 0.01em;
-  }
-}
-
-.cd__info {
-  position: absolute;
-  left: 53vw;
-  top: 28.125vw;
-  width: 38vw;
-  transform: translateY(-50%);
-  transition: opacity 0.6s ease, transform 0.9s cubic-bezier(0.7, 0, 0.2, 1);
-}
-
-.cd--final .cd__info,
-.cd--live .cd__info {
-  opacity: 0;
-  transform: translate(6vw, -50%);
-}
-
-.cd__title {
-  margin: 0;
-  font-family: var(--display);
-  font-weight: 800;
-  font-size: 4.6vw;
-  line-height: 0.98;
-  letter-spacing: 0.005em;
-  text-wrap: balance;
-}
-
-.cd__topic {
-  margin: 1.1vw 0 0;
-  font-size: 1.55vw;
-  line-height: 1.35;
-  color: var(--cd-ink);
-  opacity: 0.86;
-  text-wrap: pretty;
-}
-
-.cd__when {
-  margin: 2vw 0 0;
-  font-family: var(--display);
-  font-weight: 600;
-  font-size: 3vw;
-  color: var(--cd-lilac);
-}
-
-/* Portrait canvas (vertical stream): ring on top, text centred under it. 177.78vw is the full height at 9:16. */
-@media (max-aspect-ratio: 1/1) {
-  .cd__glow {
-    left: 50vw;
-    top: 74vw;
-    width: 120vw;
-    height: 120vw;
-  }
-  .cd--final .cd__glow,
-  .cd--live .cd__glow {
-    top: 88.9vw;
-  }
-  .cd__clock {
-    left: 14vw;
-    top: 38vw;
-    width: 72vw;
-    height: 72vw;
-  }
-  .cd--final .cd__clock,
-  .cd--live .cd__clock {
-    transform: translate(0, 14.9vw) scale(1.12);
-  }
-  .cd__digits {
-    font-size: 20vw;
-  }
-  .cd--final .cd__digits {
-    font-size: 31vw;
-  }
-  .cd__live {
-    font-size: 13vw;
-  }
-  .cd__info {
-    left: 8vw;
-    top: 118vw;
-    width: 84vw;
-    text-align: center;
-    transform: none;
-  }
-  .cd--final .cd__info,
-  .cd--live .cd__info {
-    transform: translateY(6vw);
-  }
-  .cd__title {
-    font-size: 11vw;
-  }
-  .cd__topic {
-    margin-top: 2.4vw;
-    font-size: 4.2vw;
-  }
-  .cd__when {
-    margin-top: 4vw;
-    font-size: 7vw;
-  }
-}
-
-/* The idle state breathes slowly so a frozen frame is never mistaken for a dead source. */
-.cd--idle .cd__dots {
-  animation: cd-breathe 4s ease-in-out infinite;
-}
-
-@keyframes cd-breathe {
-  0%,
-  100% {
-    opacity: 0.55;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-/* ---------- Countdown: snow and scenes ---------- */
-
-.snow,
-.cd__episode {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-/* The snow Tux stands on: moonlit blue-grey that darkens with depth, with frost along its edge. */
-.cd__bank {
-  position: absolute;
-  left: 0;
-  width: 100vw;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.cd__bank-body {
-  fill: url(#cd-bank-fill);
-}
-
-.cd__bank-rim {
-  fill: none;
-  stroke: rgba(236, 234, 246, 0.5);
-  stroke-width: 0.18;
-}
-
-/* Each flake falls with `translate` and sways with `transform`, two animations that compose. */
-.snow i {
-  position: absolute;
-  top: 0;
-  left: var(--x);
-  width: var(--size);
-  height: var(--size);
-  border-radius: 50%;
-  background: #f4f2fb;
-  opacity: var(--alpha);
-  animation:
-    snow-fall var(--fall) linear var(--start) infinite,
-    snow-sway var(--sway-time) ease-in-out var(--start) infinite alternate;
-}
-
-@keyframes snow-fall {
-  from {
-    translate: 0 -2vw;
-  }
-  to {
-    translate: 0 calc(100vh + 2vw);
-  }
-}
-
-@keyframes snow-sway {
-  from {
-    transform: translateX(calc(var(--sway) * -0.5));
-  }
-  to {
-    transform: translateX(calc(var(--sway) * 0.5));
-  }
-}
-
-/* Sprites are placed by an inline transform set every frame. Anything that animates its own size does it on an
-   inner group (.ep__pop), which scales around its own centre instead of the sprite's corner at the page origin. */
-.ep {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: block;
-  overflow: visible;
-  will-change: transform;
-}
-
-.ep__dot,
-.ep__puff {
-  aspect-ratio: 1;
-  border-radius: 50%;
-}
-
-.ep__dot {
-  background: var(--cd-ink);
-}
-
-.ep__puff {
-  background: #f4f2fb;
-}
-
-.ep__mark {
-  fill: #f5b335;
-}
-
-.ep__like {
-  fill: var(--cd-lilac);
-}
-
-.ep__pop {
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-  animation: ep-pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1) both;
-}
-
-@keyframes ep-pop {
-  from {
-    transform: scale(0);
-  }
-  to {
-    transform: scale(1);
-  }
-}
-
-.ep__ball {
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #ffffff, #cfd2e4 70%, #a9adc4);
-}
-
-.ep__fish-body {
-  fill: #c9ccd8;
-}
-
-.ep__fish-tail {
-  fill: #9a9eb0;
-}
-
-.ep__fish-gill {
-  fill: none;
-  stroke: #9a9eb0;
-  stroke-width: 1.2;
-}
-
-.ep__fish-eye {
-  fill: #0c0d12;
-}
-
-.ep__plane-top {
-  fill: #f4f2fb;
-}
-
-.ep__plane-under {
-  fill: var(--cd-lilac);
-}
-
-.ep__plane-fold {
-  fill: none;
-  stroke: var(--cd-muted);
-  stroke-width: 0.8;
-}
-
-.bug .bug__shell {
-  fill: #ef5b4c;
-}
-
-.bug .bug__head,
-.bug .bug__spot {
-  fill: #20222c;
-}
-
-.bug .bug__head {
-  stroke: rgba(185, 179, 246, 0.5);
-  stroke-width: 1.2;
-}
-
-.bug .bug__seam {
-  stroke: #20222c;
-  stroke-width: 1;
-}
-
-.bug .bug__leg,
-.bug .bug__antenna {
-  fill: none;
-  stroke: #c9ccd8;
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-
-.bug .bug__antenna {
-  stroke-width: 1.3;
-}
-
-.bug .bug__leg,
-.bug .bug__wing {
-  transform-box: fill-box;
-}
-
-.bug .bug__leg {
-  transform-origin: 50% 0;
-}
-
-.bug--run .bug__leg {
-  animation: bug-step 0.14s linear infinite alternate;
-}
-
-.bug--run .bug__leg--b {
-  animation-direction: alternate-reverse;
-}
-
-@keyframes bug-step {
-  from {
-    transform: rotate(-28deg);
-  }
-  to {
-    transform: rotate(28deg);
-  }
-}
-
-.bug .bug__wings {
-  opacity: 0;
-  transition: opacity 0.2s ease;
-}
-
-.bug .bug__wing {
-  fill: rgba(244, 242, 251, 0.6);
-  transform-origin: 50% 100%;
-}
-
-.bug--fly .bug__wings {
-  opacity: 1;
-}
-
-.bug--fly .bug__wing {
-  animation: bug-flutter 0.07s linear infinite alternate;
-}
-
-.bug--fly .bug__wing--back {
-  animation-direction: alternate-reverse;
-}
-
-@keyframes bug-flutter {
-  from {
-    transform: scaleY(0.25);
-  }
-  to {
-    transform: scaleY(1.1);
-  }
 }
 
 /* ---------- Like goal ---------- */
@@ -967,27 +417,25 @@
   stroke: rgba(185, 179, 246, 0.5);
   stroke-width: 2.5;
 }
+
 .tux__belly,
 .tux__white {
   fill: #f4f2fb;
 }
+
 .tux__pupils {
   fill: #0c0d12;
 }
+
 .tux__beak,
 .tux__foot ellipse {
   fill: #f5b335;
 }
+
 .tux__shadow {
   fill: rgba(0, 0, 0, 0.45);
 }
-.tux__lids {
-  fill: none;
-  stroke: #0c0d12;
-  stroke-width: 3.5;
-  stroke-linecap: round;
-  opacity: 0;
-}
+
 .tux__happy {
   fill: none;
   stroke: #f4f2fb;
@@ -995,35 +443,11 @@
   stroke-linecap: round;
   opacity: 0;
 }
+
 .tux__mouth {
   fill: #6b1d2a;
 }
-.tux__laptop {
-  opacity: 0;
-  fill: #c9ccd8;
-}
-.tux__laptop circle {
-  fill: var(--cd-lilac);
-}
-.tux__laptop-base {
-  fill: #9a9eb0;
-}
-.tux__bubble {
-  opacity: 0;
-  transform-origin: 100px 0;
-}
-.tux__bubble rect,
-.tux__bubble path {
-  fill: #f4f2fb;
-}
-.tux__bubble text {
-  fill: #0c0d12;
-  font-family: var(--display);
-  font-weight: 800;
-  font-size: 26px;
-  text-anchor: middle;
-  dominant-baseline: middle;
-}
+
 .tux__haha {
   opacity: 0;
   fill: var(--cd-lilac);
@@ -1031,50 +455,49 @@
   font-weight: 800;
   font-size: 26px;
 }
+
 .tux__haha text {
-  opacity: 0;
-}
-.tux__zs {
-  fill: var(--cd-lilac);
-  font-family: var(--display);
-  font-weight: 800;
-  font-size: 30px;
   opacity: 0;
 }
 
 .tux__all {
   transform-origin: 100px 236px;
 }
+
 .tux__flipper--l {
   transform-origin: 50px 112px;
 }
+
 .tux__flipper--r {
   transform-origin: 150px 112px;
 }
+
 .tux__foot--l {
   transform-origin: 74px 224px;
 }
+
 .tux__foot--r {
   transform-origin: 126px 224px;
 }
+
 .tux__eyes {
   transform-origin: 100px 66px;
   animation: tux-blink 4.2s infinite;
 }
+
 .tux__pupils {
   transition: transform 0.4s ease;
 }
+
 /* While Tux.tsx blends into a new action, its animations wait on their first frame. The feet are left
    running: every foot animation starts at rest, and the shared tux-tap would only freeze mid-step. */
 .tux--blending :is(.tux__svg, .tux__all, .tux__flipper) {
   animation-play-state: paused !important;
 }
+
 /* Parts that appear for one action fade instead of popping; transforms are blended in Tux.tsx. */
-.tux__lids,
 .tux__happy,
-.tux__laptop,
 .tux__haha,
-.tux__zs,
 .tux__eyes {
   transition: opacity 0.35s ease;
 }
@@ -1084,20 +507,6 @@
   97% { transform: scaleY(0.1); }
 }
 
-/* Swaying to the music: the resting state while the countdown runs. */
-.tux--groove .tux__all {
-  animation: tux-sway 1.2s ease-in-out infinite alternate;
-}
-.tux--groove .tux__foot--l {
-  animation: tux-tap 1.2s ease-in-out infinite;
-}
-.tux--groove .tux__foot--r {
-  animation: tux-tap 1.2s ease-in-out 0.6s infinite;
-}
-@keyframes tux-sway {
-  from { transform: rotate(-4deg); }
-  to { transform: rotate(4deg); }
-}
 @keyframes tux-tap {
   0%, 60%, 100% { transform: none; }
   30% { transform: translateY(-5px) rotate(-8deg); }
@@ -1106,13 +515,16 @@
 .tux--wave .tux__flipper--r {
   animation: tux-wave 0.9s ease-in-out infinite;
 }
+
 .tux--wave .tux__all {
   animation: tux-lean 1.8s ease-in-out infinite alternate;
 }
+
 @keyframes tux-wave {
   0%, 100% { transform: rotate(-125deg); }
   50% { transform: rotate(-160deg); }
 }
+
 @keyframes tux-lean {
   from { transform: rotate(-3deg); }
   to { transform: rotate(1deg); }
@@ -1121,12 +533,15 @@
 .tux--jump .tux__all {
   animation: tux-jump 1.1s cubic-bezier(0.3, 0, 0.3, 1) 2;
 }
+
 .tux--jump .tux__flipper--l {
   animation: tux-flap-l 1.1s ease-in-out 2;
 }
+
 .tux--jump .tux__flipper--r {
   animation: tux-flap-r 1.1s ease-in-out 2;
 }
+
 @keyframes tux-jump {
   0%, 100% { transform: none; }
   15% { transform: scale(1.08, 0.88); }
@@ -1134,10 +549,12 @@
   75% { transform: none; }
   85% { transform: scale(1.06, 0.92); }
 }
+
 @keyframes tux-flap-l {
   0%, 100% { transform: none; }
   45% { transform: rotate(55deg); }
 }
+
 @keyframes tux-flap-r {
   0%, 100% { transform: none; }
   45% { transform: rotate(-55deg); }
@@ -1147,19 +564,24 @@
 .tux--walk .tux__svg {
   animation: tux-walk 5s ease-in-out;
 }
+
 .tux--walk .tux__all {
   animation: tux-waddle 0.45s ease-in-out infinite alternate;
 }
+
 .tux--walk .tux__foot--l {
   animation: tux-tap 0.9s ease-in-out infinite;
 }
+
 .tux--walk .tux__foot--r {
   animation: tux-tap 0.9s ease-in-out 0.45s infinite;
 }
+
 @keyframes tux-walk {
   0%, 100% { transform: none; }
   45%, 55% { transform: translateX(-55%); }
 }
+
 @keyframes tux-waddle {
   from { transform: rotate(-7deg); }
   to { transform: rotate(7deg); }
@@ -1169,306 +591,84 @@
   animation: none;
   opacity: 0;
 }
+
 .tux--laugh .tux__happy {
   opacity: 1;
 }
+
 .tux--laugh .tux__mouth {
   animation: tux-mouth 0.3s ease-in-out infinite alternate;
 }
+
 .tux--laugh .tux__all {
   animation: tux-giggle 0.3s ease-in-out infinite alternate;
 }
+
 .tux--laugh .tux__flipper--l {
   transform: rotate(35deg);
 }
+
 .tux--laugh .tux__flipper--r {
   transform: rotate(-35deg);
 }
+
 .tux--laugh .tux__haha {
   opacity: 1;
 }
+
 .tux--laugh .tux__haha text {
   animation: tux-z 1.4s ease-out infinite;
 }
+
 .tux--laugh .tux__haha text:last-child {
   animation-delay: 0.7s;
 }
+
 @keyframes tux-mouth {
   from { ry: 3px; }
   to { ry: 9px; }
 }
+
 @keyframes tux-giggle {
   from { transform: translateY(0) rotate(-2deg); }
   to { transform: translateY(-5px) rotate(2deg); }
 }
 
-/* Hacking away on a laptop, flippers tapping the keys. */
-.tux--type .tux__laptop {
-  opacity: 1;
-}
-.tux--type .tux__flipper--l {
-  animation: tux-key-l 0.22s ease-in-out infinite alternate;
-}
-.tux--type .tux__flipper--r {
-  animation: tux-key-r 0.22s ease-in-out 0.11s infinite alternate backwards;
-}
-.tux--type .tux__pupils {
-  transform: translateY(5px);
-}
-@keyframes tux-key-l {
-  from { transform: rotate(-38deg); }
-  to { transform: rotate(-48deg) translateY(4px); }
-}
-@keyframes tux-key-r {
-  from { transform: rotate(38deg); }
-  to { transform: rotate(48deg) translateY(4px); }
-}
-
-.tux--say .tux__bubble {
-  animation: tux-bubble 4.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.tux--say .tux__all {
-  animation: tux-hop 0.9s ease-in-out 2;
-}
-.tux--say .tux__flipper--r {
-  animation: tux-say-wave 0.9s ease-in-out 2;
-}
-/* Its own name, so following a wave restarts it instead of inheriting the wave's elapsed time. */
-@keyframes tux-say-wave {
-  0%, 100% { transform: rotate(-125deg); }
-  50% { transform: rotate(-160deg); }
-}
-@keyframes tux-bubble {
-  0% { opacity: 0; transform: scale(0.4); }
-  12%, 85% { opacity: 1; transform: none; }
-  100% { opacity: 0; transform: none; }
-}
-
 .tux--dance .tux__all {
   animation: tux-bounce 0.6s ease-in-out infinite;
 }
+
 .tux--dance .tux__flipper--l {
   animation: tux-arm-l 1.2s ease-in-out infinite;
 }
+
 .tux--dance .tux__flipper--r {
   animation: tux-arm-r 1.2s ease-in-out infinite;
 }
+
 .tux--dance .tux__foot--l {
   animation: tux-tap 0.6s ease-in-out infinite;
 }
+
 .tux--dance .tux__foot--r {
   animation: tux-tap 0.6s ease-in-out 0.3s infinite;
 }
+
 @keyframes tux-bounce {
   0%, 100% { transform: rotate(-7deg); }
   25% { transform: translateY(-12px); }
   50% { transform: rotate(7deg); }
   75% { transform: translateY(-12px); }
 }
+
 @keyframes tux-arm-l {
   0%, 100% { transform: rotate(10deg); }
   50% { transform: rotate(150deg); }
 }
+
 @keyframes tux-arm-r {
   0%, 100% { transform: rotate(-150deg); }
   50% { transform: rotate(-10deg); }
-}
-
-/* Last ten seconds: eyes on the clock, bouncing on the spot. */
-.tux--look .tux__pupils {
-  transform: translate(var(--tux-look-x, -4px), var(--tux-look-y, -3px));
-}
-.tux--look .tux__all {
-  animation: tux-hop 0.5s ease-in-out infinite;
-}
-@keyframes tux-hop {
-  0%, 100% { transform: none; }
-  50% { transform: translateY(-7px); }
-}
-
-.tux--cheer .tux__all {
-  animation: tux-jump 0.8s cubic-bezier(0.3, 0, 0.3, 1) infinite;
-}
-.tux--cheer .tux__flipper--l {
-  transform: rotate(150deg);
-  animation: tux-cheer-l 0.4s ease-in-out infinite alternate;
-}
-.tux--cheer .tux__flipper--r {
-  transform: rotate(-150deg);
-  animation: tux-cheer-r 0.4s ease-in-out infinite alternate;
-}
-@keyframes tux-cheer-l {
-  from { transform: rotate(130deg); }
-  to { transform: rotate(165deg); }
-}
-@keyframes tux-cheer-r {
-  from { transform: rotate(-130deg); }
-  to { transform: rotate(-165deg); }
-}
-
-.tux--sleep .tux__eyes {
-  animation: none;
-  transform: scaleY(0);
-}
-.tux--sleep .tux__lids {
-  opacity: 1;
-}
-.tux--sleep .tux__all {
-  animation: tux-breathe 3.6s ease-in-out infinite;
-}
-.tux--sleep .tux__zs text {
-  animation: tux-z 3.6s ease-out infinite;
-}
-.tux--sleep .tux__zs text:last-child {
-  animation-delay: 1.8s;
-}
-.tux--sleep .tux__zs {
-  opacity: 1;
-}
-.tux__zs text {
-  opacity: 0;
-}
-@keyframes tux-breathe {
-  0%, 100% { transform: none; }
-  50% { transform: scale(1.03, 0.98); }
-}
-/* Running after something: a quick waddle with the flippers out for balance. */
-.tux--run .tux__all {
-  animation: tux-waddle 0.22s ease-in-out infinite alternate;
-}
-.tux--run .tux__foot--l {
-  animation: tux-tap 0.44s ease-in-out infinite;
-}
-.tux--run .tux__foot--r {
-  animation: tux-tap 0.44s ease-in-out 0.22s infinite;
-}
-.tux--run .tux__flipper--l {
-  animation: tux-run-l 0.22s ease-in-out infinite alternate;
-}
-.tux--run .tux__flipper--r {
-  animation: tux-run-r 0.22s ease-in-out infinite alternate;
-}
-@keyframes tux-run-l {
-  from { transform: rotate(18deg); }
-  to { transform: rotate(48deg); }
-}
-@keyframes tux-run-r {
-  from { transform: rotate(-48deg); }
-  to { transform: rotate(-18deg); }
-}
-
-/* Walking back in, the same waddle as walk without the trip across the svg. */
-.tux--stroll .tux__all {
-  animation: tux-waddle 0.45s ease-in-out infinite alternate;
-}
-.tux--stroll .tux__foot--l {
-  animation: tux-tap 0.9s ease-in-out infinite;
-}
-.tux--stroll .tux__foot--r {
-  animation: tux-tap 0.9s ease-in-out 0.45s infinite;
-}
-
-/* Belly slide: the countdown lays Tux down; here it grins, flippers tucked back, rattling over the snow. */
-.tux__shadow {
-  transition: opacity 0.3s ease;
-}
-.tux--slide .tux__shadow,
-.tux--flap .tux__shadow {
-  opacity: 0;
-}
-.tux--slide .tux__eyes {
-  animation: none;
-  opacity: 0;
-}
-.tux--slide .tux__happy {
-  opacity: 1;
-}
-.tux--slide .tux__flipper--l {
-  transform: rotate(-10deg);
-}
-.tux--slide .tux__flipper--r {
-  transform: rotate(10deg);
-}
-.tux--slide .tux__all {
-  animation: tux-skid 0.16s ease-in-out infinite alternate;
-}
-@keyframes tux-skid {
-  from { transform: none; }
-  to { transform: translate(-1.5px, 0); }
-}
-
-/* Penguins cannot fly, so Tux flaps very hard with its feet dangling. */
-.tux--flap .tux__flipper--l {
-  animation: tux-flap-fast-l 0.11s ease-in-out infinite alternate;
-}
-.tux--flap .tux__flipper--r {
-  animation: tux-flap-fast-r 0.11s ease-in-out infinite alternate;
-}
-.tux--flap .tux__foot--l {
-  animation: tux-dangle 0.5s ease-in-out infinite alternate;
-}
-.tux--flap .tux__foot--r {
-  animation: tux-dangle 0.5s ease-in-out 0.25s infinite alternate;
-}
-@keyframes tux-flap-fast-l {
-  from { transform: rotate(30deg); }
-  to { transform: rotate(115deg); }
-}
-@keyframes tux-flap-fast-r {
-  from { transform: rotate(-30deg); }
-  to { transform: rotate(-115deg); }
-}
-@keyframes tux-dangle {
-  from { transform: rotate(-10deg); }
-  to { transform: translateY(3px) rotate(12deg); }
-}
-
-/* Flat on the snow after a failed take-off: eyes shut, flippers splayed. */
-.tux--flop .tux__shadow {
-  opacity: 0;
-}
-.tux--flop .tux__eyes {
-  animation: none;
-  transform: scaleY(0);
-}
-.tux--flop .tux__lids {
-  opacity: 1;
-}
-.tux--flop .tux__flipper--l {
-  transform: rotate(40deg);
-}
-.tux--flop .tux__flipper--r {
-  transform: rotate(-40deg);
-}
-
-/* Holding up the paper plane it just caught: the right flipper still, at the angle the countdown aims the plane at. */
-.tux--hold .tux__flipper--r {
-  transform: rotate(-125deg);
-}
-
-/* Headphones while music plays. */
-.tux__phones {
-  opacity: 0;
-  transition: opacity 0.5s ease;
-}
-.tux--music .tux__phones {
-  opacity: 1;
-}
-.tux__phones rect {
-  fill: var(--cd-lilac);
-  stroke: #20222c;
-  stroke-width: 2.5;
-}
-.tux__phones-band {
-  fill: none;
-  stroke: var(--cd-lilac);
-  stroke-width: 6;
-  stroke-linecap: round;
-}
-
-/* The countdown points Tux's eyes at whatever a scene is about; this wins over each action's own look. */
-.tux--gaze .tux__pupils {
-  transform: translate(var(--gx), var(--gy));
 }
 
 @keyframes tux-z {
@@ -1477,33 +677,10 @@
   100% { opacity: 0; transform: translate(14px, -24px); }
 }
 
-.cd .tux {
-  right: 6vw;
-  bottom: 3vw;
-  width: 14vw;
-  /* Scenes move Tux around this point. No transition: a scene cut short puts Tux straight back home
-     instead of gliding it across the canvas. */
-  transform-origin: 50% 60%;
-}
-
-.cd .tux--roaming {
-  will-change: transform;
-}
-
 .ou .tux {
   position: relative;
   width: 12vw;
   margin-top: 4.5vw;
-}
-
-@media (max-aspect-ratio: 1/1) {
-  .cd .tux {
-    right: 8vw;
-    top: 9vw;
-    bottom: auto;
-    width: 21vw;
-    --tux-look-y: 3px;
-  }
 }
 
 /* ---------- Sponsor card ---------- */
@@ -1690,9 +867,16 @@
 
 /* ---------- Outro ---------- */
 
-.ou .cd__glow {
+.ou__glow {
+  position: absolute;
   left: 30vw;
   top: 20vw;
+  width: 70vw;
+  height: 70vw;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, rgba(185, 179, 246, 0.13), rgba(185, 179, 246, 0) 70%);
+  opacity: 0.8;
+  pointer-events: none;
 }
 
 .ou__thanks {
@@ -1805,7 +989,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cd *,
   .lg *,
   .sp *,
   .mu *,
