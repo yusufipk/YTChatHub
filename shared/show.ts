@@ -20,6 +20,7 @@ export type ShowState = {
   countdown: {
     /** Epoch ms the countdown reaches zero; null when no countdown is running. */
     endsAt: number | null;
+    passage: import('./voyage').Passage | null;
     /** Total length of the current countdown, adjusted when it is shifted. Drives the progress arc. */
     durationMs: number;
     title: string;

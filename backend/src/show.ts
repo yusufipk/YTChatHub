@@ -1,3 +1,4 @@
+import { createVoyage } from './voyage';
 import type { FastifyInstance } from 'fastify';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import path from 'path';
@@ -78,6 +79,7 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
 
   let saved: Persisted = load();
   let qr: string | null = null;
+  const voyage = createVoyage();
   let countdown = { endsAt: null as number | null, durationMs: 0 };
   let likes: number | null = null;
   let viewers: number | null = null;
@@ -120,7 +122,7 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
   function snapshot(): ShowState {
     return {
       serverNow: Date.now(),
-      countdown: { ...countdown, title: saved.title, topic: saved.topic },
+      countdown: { ...countdown, passage: voyage.current(), title: saved.title, topic: saved.topic },
       likes: { count: likes, step: saved.likeStep },
       viewers,
       sponsor: {
@@ -135,6 +137,10 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
   }
 
   const publish = () => emit(snapshot());
+
+  setInterval(() => {
+    if (voyage.advance(Date.now(), countdown.endsAt)) publish();
+  }, 200).unref();
 
   function currentStats(): StreamStats {
     return { messages: stats.messages, chatters: stats.chatters.size, likes, supporters: [...stats.supporters] };
@@ -281,6 +287,7 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
         case 'start': {
           const minutes = int(body.minutes, 1, 240);
           if (minutes === undefined) break;
+          voyage.reset(now);
           countdown = { endsAt: now + minutes * 60_000, durationMs: minutes * 60_000 };
           publish();
           return { ok: true };
@@ -291,15 +298,20 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
           if (minutes === undefined || countdown.endsAt === null || countdown.endsAt - now <= FINAL_COUNTDOWN_MS) break;
           // Never shift past the final seconds; a cut that big means "start now", which is its own action.
           const endsAt = Math.max(countdown.endsAt + minutes * 60_000, now + FINAL_COUNTDOWN_MS);
+          if (endsAt > countdown.endsAt) voyage.extend(now, countdown.endsAt);
           countdown = { endsAt, durationMs: Math.max(countdown.durationMs + (endsAt - countdown.endsAt), endsAt - now) };
           publish();
           return { ok: true };
         }
-        case 'final':
-          countdown = { endsAt: now + FINAL_COUNTDOWN_MS, durationMs: countdown.endsAt ? countdown.durationMs : FINAL_COUNTDOWN_MS };
+        case 'final': {
+          const active = countdown.endsAt !== null && countdown.endsAt > now;
+          if (!active) voyage.reset(null);
+          countdown = { endsAt: now + FINAL_COUNTDOWN_MS, durationMs: active ? countdown.durationMs : FINAL_COUNTDOWN_MS };
           publish();
           return { ok: true };
+        }
         case 'stop':
+          voyage.reset(null);
           countdown = { endsAt: null, durationMs: 0 };
           publish();
           return { ok: true };

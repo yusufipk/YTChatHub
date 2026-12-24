@@ -11,12 +11,13 @@ const session = { messages: 3, chatters: ['Ada'], supporters: [{ name: 'Ada', ki
 
 test('saved chat comes back only for the same live id', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'chat-history-'));
-  const history = createChatHistory(dir, () => ({ liveId: 'aaaaaaaaaaa', messages: [message('m1'), message('m2')], session }));
+  const history = createChatHistory(dir, () => ({ liveId: 'aaaaaaaaaaa', messages: [message('m1'), message('m2')], session, shown: ['m2'] }));
   history.schedule();
   history.flush();
   const saved = history.load('aaaaaaaaaaa');
   assert.deepEqual(saved?.messages.map((m) => m.id), ['m1', 'm2']);
   assert.deepEqual(saved?.session, session);
+  assert.deepEqual(saved?.shown, ['m2']);
   assert.equal(history.load('bbbbbbbbbbb'), null);
   rmSync(dir, { recursive: true, force: true });
 });
@@ -39,6 +40,7 @@ test('corrupt history is ignored and malformed messages are dropped', () => {
   const saved = history.load('aaaaaaaaaaa');
   assert.deepEqual(saved?.messages.map((m) => m.id), ['ok']);
   assert.deepEqual(saved?.session, { messages: 0, chatters: [], supporters: [] });
+  assert.deepEqual(saved?.shown, []);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -50,7 +52,7 @@ test('replay key ignores the uniqueness suffix but not the text', () => {
 test('a flush with no new chat leaves the saved stream alone', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'chat-history-'));
   let liveId = 'aaaaaaaaaaa';
-  const history = createChatHistory(dir, () => ({ liveId, messages: liveId === 'aaaaaaaaaaa' ? [message('m1')] : [], session }));
+  const history = createChatHistory(dir, () => ({ liveId, messages: liveId === 'aaaaaaaaaaa' ? [message('m1')] : [], session, shown: [] }));
   history.schedule();
   history.flush();
   // A mistyped id was tried and failed: switching streams flushes, but nothing new was recorded.

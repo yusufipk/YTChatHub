@@ -1,3 +1,4 @@
+import { FINAL_MS, LENGTH_MS, type Encounter, type EpisodeKind } from '@shared/voyage';
 import type { CSSProperties } from 'react';
 import type { TuxAction } from './Tux';
 
@@ -8,29 +9,14 @@ import type { TuxAction } from './Tux';
  * Two reactions use the same machinery: a fish when likes come in, a snowball when chat asks for one.
  */
 
-type EpisodeKind = 'bug' | 'plane' | 'slide' | 'fly';
-
-const ORDER: EpisodeKind[] = ['bug', 'plane', 'slide', 'fly'];
-const LENGTH_MS: Record<EpisodeKind, number> = { bug: 12_000, plane: 11_000, slide: 10_000, fly: 11_000 };
-
-/** The countdown runs in 6 s slots; the last two slots of every eight belong to a scene. */
-export const SLOT_MS = 6_000;
-export const CYCLE_SLOTS = 8;
-export const SCENE_SLOT = 6;
-// A scene must be over this long before the final countdown starts, so the clock has the stage to itself.
-const CLEAR_BEFORE_FINAL_MS = 12_000;
-
 type Episode = { kind: EpisodeKind; t: number };
 
-/** The scene playing at `now`, if any. `startedAt` keeps a countdown started mid-slot from opening halfway through a scene. */
-export function episodeAt(now: number, endsAt: number, startedAt: number): Episode | null {
-  const slot = Math.floor(now / SLOT_MS);
-  const cycle = Math.floor(slot / CYCLE_SLOTS);
-  const start = (cycle * CYCLE_SLOTS + SCENE_SLOT) * SLOT_MS;
-  const kind = ORDER[cycle % ORDER.length];
-  const end = start + LENGTH_MS[kind];
-  if (now < start || now >= end || startedAt > start || endsAt - end < CLEAR_BEFORE_FINAL_MS) return null;
-  return { kind, t: now - start };
+export function episodeAt(elapsed: number, remaining: number, events: Encounter[]): Episode | null {
+  for (const { kind, offset } of events) {
+    const t = elapsed - offset;
+    if (t >= 0 && t < LENGTH_MS[kind] && remaining + t >= LENGTH_MS[kind] + FINAL_MS) return { kind, t };
+  }
+  return null;
 }
 
 export type Box = { left: number; top: number; right: number; bottom: number };
@@ -60,7 +46,8 @@ type TuxPose = {
 };
 
 type Sprite = {
-  kind: 'bug' | 'plane' | 'dot' | 'puff' | 'mark' | 'fish' | 'like' | 'ball';
+  kind: 'bug' | 'plane' | 'dot' | 'puff' | 'mark' | 'fish' | 'like' | 'ball' | 'saucer' | 'beam' | 'bubble' | 'star' | 'spark';
+  color?: string;
   x: number;
   y: number;
   /** Width in vw. */
@@ -134,7 +121,7 @@ const HOME: TuxPose = { action: 'groove', x: 0, y: 0, rotate: 0, scale: 1, gaze:
 function gazeAt(stage: Stage, pose: TuxPose, target: Pt): [number, number] {
   const { tux } = stage;
   const dx = target.x - (tux.x + tux.w / 2 + pose.x);
-  const dy = target.y - (tux.y + tux.h * 0.27 + pose.y);
+  const dy = target.y - (tux.y + tux.h * 0.31 + pose.y);
   const d = Math.hypot(dx, dy) || 1;
   return [(dx / d) * 5, (dy / d) * 5];
 }
@@ -147,7 +134,7 @@ function edges(stage: Stage) {
 }
 
 export const groundOf = (stage: Stage) => stage.tux.y + stage.tux.h * 0.944;
-const headOf = (stage: Stage): Pt => ({ x: stage.tux.x + stage.tux.w / 2, y: stage.tux.y + stage.tux.h * 0.1 });
+const headOf = (stage: Stage): Pt => ({ x: stage.tux.x + stage.tux.w / 2, y: stage.tux.y + stage.tux.h * 0.055 });
 /** Never let a path run above this, so nothing is clipped by the top edge. */
 const SKY = 4;
 const below = (y: number) => Math.max(SKY, y);
@@ -436,10 +423,80 @@ function flyScene(t: number, stage: Stage): Scene {
   return { tux: pose, sprites: [] };
 }
 
+function burst(sprites: Sprite[], center: Pt, radius: number, u: number, color: string, back = false) {
+  if (u <= 0 || u >= 1) return;
+  for (let i = 0; i < 24; i++) {
+    const angle = i * Math.PI / 12;
+    const r = radius * (i % 2 ? 1 : .64) * easeOut(u);
+    sprites.push({ kind: 'spark', x: center.x + Math.sin(angle) * r,
+      y: center.y - Math.cos(angle) * r + radius * .56 * u * u,
+      rotate: 15 * i, size: radius * .046, opacity: 1 - u * u, color: i % 2 ? color : '#fffae2', back });
+  }
+}
+
+// The saucer and the soap bubble both lift Tux. Release into a short free fall, then rebound.
+function liftScene(t: number, { tux, height, portrait }: Stage, saucer: boolean): Scene {
+  const sprites: Sprite[] = [];
+  const release = saucer ? 6200 : 5320;
+  const lift = track([[1850, 0], [4200, 1], [release, 1], [release + 660, 0, easeIn],
+    [release + 854, .14, easeOut], [release + 1100, 0, easeIn]], t);
+  const x = tux.x + tux.w / 2;
+  const drift = Math.sin(t / 620) * tux.w * .23;
+  const dy = -(portrait ? .108 : .175) * height + Math.sin(t / 260) * tux.h * .036;
+  const pose: TuxPose = { ...HOME, action: t > release + 1100 ? 'laugh' : lift ? 'flap' : 'look',
+    x: drift * lift, y: dy * lift, rotate: 19 * Math.sin(t / 210) * lift, gaze: [0, -5] };
+  if (saucer) {
+    const ship = { x: track([[0, 128], [1550, x], [release, x], [7950, -28, easeIn]], t) + drift * lift,
+      y: tux.y + dy - tux.h * .28 };
+    const beam = track([[1390, 0], [1880, 1], [release - 90, 1], [release + 100, 0]], t);
+    if (beam) sprites.push({ kind: 'beam', ...ship, y: ship.y + tux.h, size: tux.h * 1.25, back: true, opacity: beam });
+    sprites.push({ kind: 'saucer', ...ship, back: true, size: tux.w * 1.29, rotate: 5 * Math.sin(t / 245) });
+  } else {
+    const center = { x: x + drift, y: tux.y + tux.h * .5 + dy };
+    if (t < release) sprites.push({ kind: 'bubble', x: x + pose.x, y: tux.y + tux.h * .5 + pose.y,
+      size: tux.h * track([[0, 0], [1580, 1.18, easeOut], [1900, 1.11], [5000, 1.11], [release, 1.32]], t) });
+    burst(sprites, center, tux.h, span(t, release, release + 760), '#7cefff');
+  }
+  return { tux: pose, sprites };
+}
+
+function starScene(t: number, stage: Stage): Scene {
+  const { tux, height } = stage;
+  const sprites: Sprite[] = [];
+  const catchAt = { x: tux.x + tux.w * .5, y: tux.y - tux.h * .27 };
+  const path = (u: number) => bezier({ x: -9, y: height * .72 }, { x: 74, y: height * 1.2 },
+    { x: 30, y: height * .36 }, catchAt, u);
+  const u = span(t, 0, 4590);
+  const star = path(u);
+  const y = track([[4050, 0], [4590, -.29 * tux.h, easeOut], [5110, 0, easeIn]], t);
+  const pose: TuxPose = { ...HOME, y, action: y ? 'flap' : t < 4590 ? 'look' : 'dance' };
+  if (u < 1) {
+    pose.gaze = gazeAt(stage, pose, star);
+    sprites.push(...trail(path, u, .012, tux.w * .067, 6), { kind: 'star', ...star, size: tux.w * .44, rotate: u * 720 });
+  }
+  burst(sprites, catchAt, tux.w, span(t, 4590, 6050), '#ffd649');
+  return { tux: pose, sprites };
+}
+
+function fireworksScene(t: number, { height, portrait }: Stage): Scene {
+  const sprites: Sprite[] = [];
+  for (const [delay, x, y, color] of [[0, 53, .45, '#fa4779'], [1620, 13, .64, '#44fdff'],
+    [3200, 87, .47, '#ffc638'], [4640, 49, .3, '#ff793b'], [4970, 69, .41, '#62ffff']] as const) {
+    const u = span(t, delay, delay + 950);
+    if (u > 0 && u < 1) sprites.push({ kind: 'spark', x, y: height * (1 - easeOut(u) * (1 - y)), size: .64, color, back: true });
+    burst(sprites, { x, y: height * y }, portrait ? 28 : 14, span(t, delay + 950, delay + 2990), color, true);
+  }
+  return { tux: { ...HOME, action: 'dance', gaze: [3 * Math.sin(t / 420), -4] }, sprites };
+}
+
 const SCENES: Record<EpisodeKind, (t: number, stage: Stage) => Scene> = {
   bug: bugScene,
   plane: planeScene,
   slide: slideScene,
+  saucer: (t, stage) => liftScene(t, stage, true),
+  bubble: (t, stage) => liftScene(t, stage, false),
+  star: starScene,
+  fireworks: fireworksScene,
   fly: flyScene
 };
 
@@ -454,15 +511,15 @@ const FISH_FLIGHT_MS = 1600;
 
 export function fishScene(t: number, stage: Stage): Scene {
   const { tux, portrait } = stage;
-  const beak: Pt = { x: tux.x + tux.w / 2, y: tux.y + tux.h * 0.35 };
+  const beak: Pt = { x: tux.x + tux.w / 2, y: tux.y + tux.h * 0.38 };
   if (t >= FISH_FLIGHT_MS) {
     const sprites: Sprite[] = t < FISH_FLIGHT_MS + 1100 ? [{ kind: 'like', x: beak.x, y: tux.y - tux.h * 0.12, size: tux.w * 0.22 }] : [];
     return { tux: { ...HOME, action: 'laugh' }, sprites };
   }
-  // A long arc so it is clearly thrown in: across the top strip on the tall canvas, down from the top right on the wide one.
+  // Keep portrait reactions in the lower band, clear of the timer and title.
   const path = (u: number) =>
     portrait
-      ? bezier({ x: -6, y: beak.y - tux.h * 0.1 }, { x: 30, y: SKY }, { x: beak.x - tux.w * 0.8, y: SKY }, beak, u)
+      ? bezier({ x: -6, y: beak.y }, { x: 14, y: tux.y - tux.h * .18 }, { x: 28, y: tux.y - tux.h * .18 }, beak, u)
       : bezier({ x: 104, y: SKY + 2 }, { x: 97, y: SKY }, { x: beak.x + tux.w * 0.5, y: below(beak.y - tux.h * 0.8) }, beak, u);
   const u = easeIn(span(t, 0, FISH_FLIGHT_MS)) * 0.4 + span(t, 0, FISH_FLIGHT_MS) * 0.6;
   const p = path(u);
@@ -517,7 +574,10 @@ export function snowballScene(t: number, stage: Stage): Scene {
 
 /** Transform for Tux's root while a scene moves it. */
 export function tuxStyle(pose: TuxPose): CSSProperties {
-  return { transform: `translate(${pose.x}vw, ${pose.y}vw) rotate(${pose.rotate}deg) scale(${pose.scale})` };
+  return {
+    transform: `translate(${pose.x}vw, ${pose.y}vw) rotate(${pose.rotate}deg) scale(${pose.scale})`,
+    ...(pose.gaze ? { '--polar-turn': Math.round(pose.gaze[0] * 1.4) } : {})
+  };
 }
 
 /* ---------- Sprites ---------- */
@@ -553,9 +613,9 @@ const TUX_UNITS = 200;
 /** The bug drawn on Tux's head, in Tux's svg units, at the same size it runs around at. */
 export function BugRider({ flying, stage }: { flying: boolean; stage: Stage }) {
   const scale = ((bugSize(stage) / stage.tux.w) * TUX_UNITS) / BUG_UNITS;
-  // Legs (bug y 9) on the crown of the head (Tux y 27), body centred over the beak.
+  // Legs (bug y 9) on the crown of the head (Tux y 14), body centred over the beak.
   return (
-    <g transform={`translate(${100 - 3 * scale} ${27 - 9 * scale}) scale(${scale})`}>
+    <g transform={`translate(${100 - 3 * scale} ${14 - 9 * scale}) scale(${scale})`}>
       <BugShape state={flying ? 'fly' : 'still'} />
     </g>
   );
@@ -609,6 +669,30 @@ function SpriteView({ sprite }: { sprite: Sprite }) {
           </g>
         </svg>
       );
+    case 'spark':
+      return <i className="ep ep__spark" style={{ ...style, color: sprite.color }} />;
+    case 'beam':
+    case 'bubble':
+      return <i className={'ep ep__' + sprite.kind} style={style} />;
+    case 'saucer':
+      return <svg className="ep" viewBox="-60 -30 120 60" style={style}>
+        <defs>
+          <linearGradient id="saucer-rim" x2="0" y2="1">
+            <stop stopColor="#fff" /><stop offset=".44" stopColor="#7c89d4" /><stop offset=".49" stopColor="#292153" /><stop offset="1" stopColor="#645689" />
+          </linearGradient>
+          <radialGradient id="saucer-dome" cx=".3" cy=".2" r=".8">
+            <stop stopColor="#fff" /><stop offset=".25" stopColor="#76fdf9" /><stop offset="1" stopColor="#136093" />
+          </radialGradient>
+        </defs>
+        <ellipse rx="57" ry="17" cy="6" fill="url(#saucer-rim)" stroke="#bafaff" />
+        <path d="M-29 0C-30 -38 30 -38 29 0Q0 9 -29 0" fill="url(#saucer-dome)" stroke="#a8faff" />
+        {[-44,-25,0,25,44].map(x => <circle key={x} cx={x} cy={14 - .003 * x * x} r="2.8" fill="#bafffc" />)}
+      </svg>;
+    case 'star':
+      return <svg className="ep ep__star" viewBox="-20 -20 40 40" style={style}>
+        <path d="M0 -19L6 -7L19 -5L9 4L12 17L0 11L-12 17L-9 4L-19 -5L-6 -7Z" fill="#ffc329" stroke="#fff9bd" strokeWidth="2" strokeLinejoin="round" />
+        <path d="M0 -16L0 0L-15 -4L-5 -6Z" fill="#fff9ce" />
+      </svg>;
     case 'ball':
       return <i className="ep ep__ball" style={style} />;
     case 'dot':

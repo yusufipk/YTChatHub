@@ -15,7 +15,7 @@
     "start": "node backend/dist/backend/src/index.js",
     "lint": "next lint client",
     "typecheck": "tsc -p backend/tsconfig.json --noEmit && tsc -p client/tsconfig.json --noEmit",
-    "test": "tsx --test backend/src/**/*.test.ts"
+    "test": "tsx --test backend/src/*.test.ts backend/src/ingestion/*.test.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.1.0",

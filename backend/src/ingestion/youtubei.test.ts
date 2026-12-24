@@ -1,10 +1,48 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeGift, resolveRunUrl } from './youtubei';
+import Innertube from 'youtubei.js';
+import { bootstrapInnertube, liveViewers, normalizeGift, readViewerCount, resolveRunUrl } from './youtubei';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { currentGiftPrices, giftAsset, giftPricesStatus, initGiftPrices, parseGiftCatalog } from './giftCatalog';
+
+test('incomplete chat metadata and lifetime views leave the last live reading alone', () => {
+  assert.equal(liveViewers({ is_live: true, original_view_count: 123 }), 123);
+  assert.equal(liveViewers(), undefined);
+  assert.equal(liveViewers({ original_view_count: 8000 }), undefined);
+  assert.equal(liveViewers({ is_live: false, original_view_count: 8000 }), undefined);
+  for (const raw of [null, '', ' ', false, -1, 1.2, NaN, Infinity, '123 views']) {
+    assert.equal(liveViewers({ is_live: true, original_view_count: raw }), undefined);
+  }
+  assert.equal(liveViewers({ is_live: true, original_view_count: 0 }), 0);
+});
+
+test('watch page distinguishes an absent count from a confirmed broadcast end', () => {
+  const primary_info = { view_count: { original_view_count: '42' } };
+  assert.equal(readViewerCount({ basic_info: { is_live: true }, primary_info }), 42);
+  assert.equal(readViewerCount({ basic_info: { is_live: true } }), undefined);
+  assert.equal(readViewerCount({ basic_info: { is_live: false }, primary_info }), undefined);
+  assert.equal(readViewerCount({ basic_info: { end_timestamp: new Date() }, primary_info }), null);
+  assert.equal(readViewerCount({ basic_info: { is_post_live_dvr: true }, primary_info }), null);
+});
+
+test('a confirmed end reaches the overlay even when the chat replay is unavailable', async (t) => {
+  const cookie = process.env.YT_COOKIE_FILE;
+  delete process.env.YT_COOKIE_FILE;
+  t.after(() => {
+    if (cookie !== undefined) process.env.YT_COOKIE_FILE = cookie;
+  });
+  t.mock.method(Innertube, 'create', async () => ({
+    getInfo: async () => ({
+      basic_info: { end_timestamp: new Date() },
+      getLiveChat() { throw new Error('Live Chat is not available'); }
+    })
+  }));
+  const readings: unknown[] = [];
+  await assert.rejects(bootstrapInnertube('abcdefghijk', (n) => readings.push(n)), /Live Chat is not available/);
+  assert.deepEqual(readings, [null]);
+});
 
 test('empty input', () => {
   assert.equal(resolveRunUrl(undefined), undefined);

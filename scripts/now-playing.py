@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Publish the track OBS is playing to the YTChatHub data directory.
+"""Publish the stream's current track to the YTChatHub data directory.
 
-OBS's VLC source keeps the file it is playing open, so the current track is read from
-OBS's open file descriptors (/proc/<pid>/fd). Its tags and embedded cover are read with
-ffprobe and ffmpeg. This has to run on the host: a container cannot read another
-process's descriptors.
+Read the dedicated mpv player's local socket or fall back to OBS's VLC source via
+/proc/<pid>/fd. Only audio inside MUSIC_DIR is eligible. Run on the host with
+ffprobe and ffmpeg available for tags and embedded artwork.
 
 Usage: now-playing.py MUSIC_DIR [DATA_DIR]
 
@@ -15,6 +14,7 @@ playing, so a stopped watcher never leaves a stale song on screen.
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -41,7 +41,43 @@ def obs_pids():
             pass
 
 
+def mpv_track(music_dir):
+    runtime = os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(0.5)
+            client.connect(os.path.join(runtime, 'yayin-muzik.sock'))
+            with client.makefile('rb') as replies:
+                def read_property(name, request_id):
+                    request = {'command': ['get_property', name], 'request_id': request_id}
+                    client.sendall(json.dumps(request).encode() + b'\n')
+                    # Track changes can interleave events with replies. Bound the wait even on a busy socket.
+                    deadline = time.monotonic() + 0.5
+                    while time.monotonic() < deadline:
+                        reply = json.loads(replies.readline(8192))
+                        if not isinstance(reply, dict) or 'event' in reply or reply.get('request_id') != request_id:
+                            continue
+                        return reply.get('data') if reply.get('error') == 'success' else None
+                    return None
+
+                if read_property('pause', 1) is not False:
+                    return None
+                track = read_property('path', 2)
+        if not isinstance(track, str) or not os.path.isabs(track):
+            return None
+        track = os.path.realpath(track)
+        if (os.path.commonpath([music_dir, track]) == music_dir
+                and track.lower().endswith(AUDIO) and os.path.isfile(track)):
+            return track
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def open_tracks(music_dir):
+    playing = mpv_track(music_dir)
+    if playing:
+        return [playing]
     prefix = music_dir.rstrip('/') + '/'
     found = []
     for pid in obs_pids():

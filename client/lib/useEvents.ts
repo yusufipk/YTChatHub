@@ -12,6 +12,8 @@ export type EventsState = {
   status: ConnectionStatus;
   messages: ChatMessage[];
   selection: ChatMessage | null;
+  /** Ids of messages already put on the overlay during this stream. */
+  shown: ReadonlySet<string>;
   poll: Poll | null;
   /** Null until the first `init` arrives. */
   show: ShowState | null;
@@ -22,7 +24,7 @@ export type EventsState = {
 };
 
 const MAX_REGULAR = 200;
-const EVENT_TYPES = new Set<ServerEventType>(['init', 'message', 'selection', 'poll', 'status', 'show', 'clear', 'gifts', 'messages']);
+const EVENT_TYPES = new Set<ServerEventType>(['init', 'message', 'selection', 'poll', 'status', 'show', 'clear', 'gifts', 'messages', 'shown']);
 const RETRY_BASE_MS = 1_000;
 const RETRY_CAP_MS = 10_000;
 
@@ -31,6 +33,7 @@ const initialState: EventsState = {
   status: { state: 'disconnected', liveId: null },
   messages: [],
   selection: null,
+  shown: new Set(),
   poll: null,
   show: null,
   gifts: null,
@@ -64,11 +67,13 @@ function reducer(state: EventsState, action: Action): EventsState {
     case 'stream':
       return { ...state, stream: action.stream };
     case 'init':
-      return { ...state, status: action.status, messages: action.messages, selection: action.selection, poll: action.poll, show: action.show, gifts: action.gifts, clockOffset: action.show.serverNow - Date.now() };
+      return { ...state, status: action.status, messages: action.messages, selection: action.selection, shown: new Set(action.shown), poll: action.poll, show: action.show, gifts: action.gifts, clockOffset: action.show.serverNow - Date.now() };
     case 'message':
       return { ...state, messages: append(state.messages, action.message) };
     case 'selection':
       return { ...state, selection: action.message };
+    case 'shown':
+      return { ...state, shown: new Set(action.ids) };
     case 'poll':
       return { ...state, poll: action.poll };
     case 'status':
@@ -80,7 +85,7 @@ function reducer(state: EventsState, action: Action): EventsState {
     case 'gifts':
       return { ...state, gifts: action.gifts };
     case 'clear':
-      return { ...state, messages: [], selection: null, poll: null };
+      return { ...state, messages: [], selection: null, shown: new Set(), poll: null };
     default:
       return state;
   }

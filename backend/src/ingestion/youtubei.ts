@@ -10,8 +10,6 @@ export type IngestionContext = {
   title: string | null;
   /** Like count when the chat connected; null when YouTube hides it. */
   likeCount: number | null;
-  /** Concurrent viewers when the chat connected; null when the video is not live. */
-  viewerCount: number | null;
   emitter: ChatEventEmitter;
 };
 
@@ -19,7 +17,7 @@ export type ChatEventEmitter = EventEmitter<{
   message: (message: ChatMessage) => void;
   poll: (poll: Poll | null) => void;
   /** Concurrent viewers, from the live chat's metadata updates. */
-  viewers: (count: number | null) => void;
+  viewers: (count: number) => void;
   error: (error: unknown) => void;
   end: () => void;
 }>;
@@ -108,7 +106,7 @@ function resolveMessageText(item: any): string {
   return typeof message.toString === 'function' ? message.toString() : '';
 }
 
-export async function bootstrapInnertube(videoId: string): Promise<IngestionContext> {
+export async function bootstrapInnertube(videoId: string, onViewers: (count: ViewerUpdate) => void): Promise<IngestionContext> {
   if (!videoId) {
     throw new Error('YOUTUBE_LIVE_ID is required to bootstrap Innertube');
   }
@@ -129,7 +127,8 @@ export async function bootstrapInnertube(videoId: string): Promise<IngestionCont
   const info = await client.getInfo(videoId);
   const title = info.basic_info?.title ?? null;
   const likeCount = readLikeCount(info);
-  const viewerCount = readViewerCount(info);
+  // An ended stream may have no chat replay. Publish the watch page reading before getLiveChat can throw.
+  onViewers(readViewerCount(info));
 
   console.log('[Ingestion] Getting live chat...');
   const liveChat = info.getLiveChat();
@@ -178,15 +177,14 @@ export async function bootstrapInnertube(videoId: string): Promise<IngestionCont
     emitter.emit('error', err);
   });
 
-  liveChat.on('metadata-update', (metadata: any) => {
-    const views = metadata?.views;
-    // Off air the same field carries the lifetime view count, which must not read as "watching".
-    if (views?.is_live !== true) {
-      emitter.emit('viewers', null);
-      return;
-    }
-    const count = views.original_view_count;
-    if (typeof count === 'number' && Number.isFinite(count) && count >= 0) emitter.emit('viewers', count);
+  let lastViews: ViewCount | undefined;
+  liveChat.on('metadata-update', (metadata) => {
+    // youtubei.js reuses the previous action when no new reading arrived.
+    if (metadata?.views === lastViews) return;
+    lastViews = metadata?.views;
+    // Chat updates can omit the live flag even while the watch page reports concurrent viewers.
+    const count = liveViewers(lastViews);
+    if (count !== undefined) emitter.emit('viewers', count);
   });
 
   liveChat.on('end', () => emitter.emit('end'));
@@ -195,7 +193,7 @@ export async function bootstrapInnertube(videoId: string): Promise<IngestionCont
   liveChat.start();
   console.log('[Ingestion] Live chat listener started');
 
-  return { client, liveChat, videoId, title, likeCount, viewerCount, emitter };
+  return { client, liveChat, videoId, title, likeCount, emitter };
 }
 
 // Action and item types that are dropped on purpose; anything else is logged so new chat features can be mapped.
@@ -256,18 +254,33 @@ function readLikeCount(info: { basic_info?: { like_count?: number } }): number |
   return typeof count === 'number' && Number.isFinite(count) ? count : null;
 }
 
-function readViewerCount(info: { basic_info?: { is_live?: boolean }; primary_info?: unknown }): number | null {
-  // Off air the same field is the lifetime view count.
-  if (info.basic_info?.is_live !== true) return null;
-  const count = Number((info.primary_info as { view_count?: { original_view_count?: unknown } } | null | undefined)?.view_count?.original_view_count);
-  return Number.isFinite(count) && count >= 0 ? count : null;
+type ViewCount = { is_live?: boolean; original_view_count?: unknown };
+/** Missing data keeps the last reading. Only a confirmed end clears it. */
+export type ViewerUpdate = number | undefined | null;
+
+export function liveViewers(views?: ViewCount): number | undefined {
+  // Off air this field carries lifetime views.
+  if (views?.is_live !== true) return undefined;
+  const raw = views.original_view_count;
+  const count = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+  return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+
+export function readViewerCount(info: {
+  basic_info?: { is_live?: boolean; end_timestamp?: Date | null; is_post_live_dvr?: boolean };
+  primary_info?: unknown;
+}): ViewerUpdate {
+  const details = info.basic_info;
+  if (details?.end_timestamp || details?.is_post_live_dvr) return null;
+  const views = (info.primary_info as { view_count?: ViewCount } | null)?.view_count;
+  return liveViewers({ is_live: details?.is_live, original_view_count: views?.original_view_count });
 }
 
 /**
  * Reads the current like and viewer counts. The live chat's metadata updates leave likes empty, so this refetches
  * the watch page data; the viewer count rides along as a backup for the metadata updates, whose poll can stall.
  */
-export async function fetchStats(ctx: IngestionContext): Promise<{ likes: number | null; viewers: number | null }> {
+export async function fetchStats(ctx: IngestionContext): Promise<{ likes: number | null; viewers: ViewerUpdate }> {
   const info = await ctx.client.getInfo(ctx.videoId);
   return { likes: readLikeCount(info), viewers: readViewerCount(info) };
 }

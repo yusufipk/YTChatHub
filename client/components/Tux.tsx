@@ -38,6 +38,7 @@ const PARTS = '.tux__svg, .tux__all, .tux__flipper, .tux__foot, .tux__eyes';
  */
 export function Tux({
   action,
+  children,
   line = TUX_LINES[0],
   className = '',
   style,
@@ -46,6 +47,7 @@ export function Tux({
   headphones = false
 }: {
   action: TuxAction;
+  children?: ReactNode;
   line?: string;
   className?: string;
   style?: CSSProperties;
@@ -103,43 +105,7 @@ export function Tux({
       <svg viewBox="0 0 200 250" className="tux__svg">
         <ellipse className="tux__shadow" cx="100" cy="236" rx="62" ry="7" />
         <g className="tux__all">
-          <g className="tux__foot tux__foot--l">
-            <ellipse cx="74" cy="224" rx="27" ry="11" />
-          </g>
-          <g className="tux__foot tux__foot--r">
-            <ellipse cx="126" cy="224" rx="27" ry="11" />
-          </g>
-          <ellipse className="tux__dark" cx="100" cy="152" rx="64" ry="72" />
-          <circle className="tux__dark" cx="100" cy="72" r="45" />
-          <ellipse className="tux__belly" cx="100" cy="162" rx="44" ry="56" />
-          <g className="tux__eyes">
-            <ellipse className="tux__white" cx="85" cy="66" rx="13" ry="17" />
-            <ellipse className="tux__white" cx="115" cy="66" rx="13" ry="17" />
-            <g className="tux__pupils">
-              <circle cx="88" cy="70" r="6" />
-              <circle cx="112" cy="70" r="6" />
-            </g>
-          </g>
-          <path className="tux__lids" d="M73 70 Q85 77 97 70 M103 70 Q115 77 127 70" />
-          <path className="tux__happy" d="M74 70 Q85 56 96 70 M104 70 Q115 56 126 70" />
-          <ellipse className="tux__mouth" cx="100" cy="95" rx="11" ry="0" />
-          <path className="tux__beak" d="M82 88 Q100 75 118 88 Q100 103 82 88 Z" />
-          <g className="tux__phones">
-            <path className="tux__phones-band" d="M57 74 Q54 22 100 22 Q146 22 143 74" />
-            <rect x="46" y="58" width="17" height="30" rx="7" />
-            <rect x="137" y="58" width="17" height="30" rx="7" />
-          </g>
-          <g className="tux__laptop">
-            <rect x="58" y="150" width="84" height="54" rx="5" />
-            <circle cx="100" cy="177" r="7" />
-            <rect className="tux__laptop-base" x="48" y="202" width="104" height="8" rx="3" />
-          </g>
-          <g className="tux__flipper tux__flipper--l">
-            <ellipse cx="44" cy="150" rx="14" ry="44" transform="rotate(14 44 150)" />
-          </g>
-          <g className="tux__flipper tux__flipper--r">
-            <ellipse cx="156" cy="150" rx="14" ry="44" transform="rotate(-14 156 150)" />
-          </g>
+          {children ?? <ClassicTux />}
           {rider}
         </g>
         <g className="tux__zs">
@@ -157,5 +123,49 @@ export function Tux({
         </g>
       </svg>
     </div>
+  );
+}
+
+function ClassicTux() {
+  return (
+    <>
+      <g className="tux__foot tux__foot--l">
+        <ellipse cx="74" cy="224" rx="27" ry="11" />
+      </g>
+      <g className="tux__foot tux__foot--r">
+        <ellipse cx="126" cy="224" rx="27" ry="11" />
+      </g>
+      <ellipse className="tux__dark" cx="100" cy="152" rx="64" ry="72" />
+      <circle className="tux__dark" cx="100" cy="72" r="45" />
+      <ellipse className="tux__belly" cx="100" cy="162" rx="44" ry="56" />
+      <g className="tux__eyes">
+        <ellipse className="tux__white" cx="85" cy="66" rx="13" ry="17" />
+        <ellipse className="tux__white" cx="115" cy="66" rx="13" ry="17" />
+        <g className="tux__pupils">
+          <circle cx="88" cy="70" r="6" />
+          <circle cx="112" cy="70" r="6" />
+        </g>
+      </g>
+      <path className="tux__lids" d="M73 70 Q85 77 97 70 M103 70 Q115 77 127 70" />
+      <path className="tux__happy" d="M74 70 Q85 56 96 70 M104 70 Q115 56 126 70" />
+      <ellipse className="tux__mouth" cx="100" cy="95" rx="11" ry="0" />
+      <path className="tux__beak" d="M82 88 Q100 75 118 88 Q100 103 82 88 Z" />
+      <g className="tux__phones">
+        <path className="tux__phones-band" d="M57 74 Q54 22 100 22 Q146 22 143 74" />
+        <rect x="46" y="58" width="17" height="30" rx="7" />
+        <rect x="137" y="58" width="17" height="30" rx="7" />
+      </g>
+      <g className="tux__laptop">
+        <rect x="58" y="150" width="84" height="54" rx="5" />
+        <circle cx="100" cy="177" r="7" />
+        <rect className="tux__laptop-base" x="48" y="202" width="104" height="8" rx="3" />
+      </g>
+      <g className="tux__flipper tux__flipper--l">
+        <ellipse cx="44" cy="150" rx="14" ry="44" transform="rotate(14 44 150)" />
+      </g>
+      <g className="tux__flipper tux__flipper--r">
+        <ellipse cx="156" cy="150" rx="14" ry="44" transform="rotate(-14 156 150)" />
+      </g>
+    </>
   );
 }

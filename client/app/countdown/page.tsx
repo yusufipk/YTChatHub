@@ -1,18 +1,14 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { ChatMessage } from '@shared/chat';
 import {
   BugRider,
-  CYCLE_SLOTS,
   EpisodeSprites,
   FISH_MS,
-  SCENE_SLOT,
-  SLOT_MS,
   SNOWBALL_MS,
   episodeAt,
   fishScene,
-  groundOf,
   playEpisode,
   snowballScene,
   tuxStyle,
@@ -20,18 +16,22 @@ import {
   type Scene,
   type Stage
 } from '../../components/Episodes';
-import { SnowBank, Snowfall } from '../../components/Snowfall';
+import { PolarTux } from '../../components/PolarTux';
+import { Landscape } from '../../components/Worlds';
+import { flight, Portal, Vehicle } from '../../components/Flight';
+import { FINAL_MS, FLIGHT_MS, LEG_MS, WORLDS, homeWorld, itinerary, reactionSlot, type Passage } from '@shared/voyage';
+import './voyage.css';
 import { Tux, TUX_LINES, type TuxAction } from '../../components/Tux';
 import { showText } from '../../lib/showText';
 import { useEvents } from '../../lib/useEvents';
-import { FONT_HREF, useNow, useOverlayParams } from '../../lib/useShowOverlay';
+import { useNow, useOverlayParams } from '../../lib/useShowOverlay';
 
 const DOTS = 60;
-const FINAL_MS = 10_000;
+const REHEARSAL_MS = 180_000;
 // A countdown that ended longer ago than this is treated as over, so reloading the page later shows the idle card.
 const LIVE_HOLD_MS = 60_000;
 const SCENE_SWITCH_DELAY_MS = 1_900;
-const RING_RADIUS = 440;
+const RING_RADIUS = 443;
 const ARC_RADIUS = 490;
 const ARC_LENGTH = 2 * Math.PI * ARC_RADIUS;
 
@@ -45,21 +45,15 @@ const MAX_FISH = 3;
 const SNOWBALL_WORDS = /kar ?topu|snowball|\u2744|:snowflake:/i;
 const SNOWBALL_GAP_MS = 8_000;
 
-/**
- * Tux grooves while the clock runs and does a trick every other slot; a scene from Episodes.tsx takes over the
- * last two slots of each cycle, so tricks are counted over slots 1, 3 and 5 only and every trick gets its turn.
- * Slots follow the server clock so every source agrees.
- */
+const SLOT_MS = 6_000;
+
+// Keep the short idle tricks aligned between vertical and landscape sources.
 function tuxAction(phase: Phase, now: number): TuxAction {
   if (phase === 'idle') return 'sleep';
   if (phase === 'final') return 'look';
   if (phase === 'live') return 'cheer';
   const slot = Math.floor(now / SLOT_MS);
-  const cycle = Math.floor(slot / CYCLE_SLOTS);
-  const inCycle = slot % CYCLE_SLOTS;
-  // The scene slots never start a trick: a scene shorter than its slots hands back to a plain groove.
-  if (inCycle % 2 === 0 || inCycle >= SCENE_SLOT) return 'groove';
-  return TUX_TRICKS[(cycle * 3 + (inCycle - 1) / 2) % TUX_TRICKS.length];
+  return slot % 2 ? TUX_TRICKS[Math.floor(slot / 2) % TUX_TRICKS.length] : 'groove';
 }
 
 /** The box around the ink of the title, topic and start time, so scenes can route around them. */
@@ -84,13 +78,23 @@ function measureStage(main: HTMLElement): Stage | null {
   const clock = main.querySelector<HTMLElement>('.cd__clock');
   if (!tux || !clock || !window.innerWidth) return null;
   const vw = window.innerWidth / 100;
+  // Fit the actual title and topic, including long unbroken words and different fallback fonts.
+  const info = main.querySelector<HTMLElement>('.cd__info');
+  if (info) {
+    let scale = 1;
+    info.style.removeProperty('--fit');
+    while (info.scrollHeight > info.clientHeight + 1 && scale > 0.35) {
+      scale *= 0.94;
+      info.style.setProperty('--fit', String(scale));
+    }
+  }
   return {
     portrait: window.innerHeight >= window.innerWidth,
     height: window.innerHeight / vw,
     tux: { x: tux.offsetLeft / vw, y: tux.offsetTop / vw, w: tux.offsetWidth / vw, h: tux.offsetHeight / vw },
     // The dotted ring is drawn at 490 of the svg's 500 radius.
     ring: { cx: (clock.offsetLeft + clock.offsetWidth / 2) / vw, cy: (clock.offsetTop + clock.offsetHeight / 2) / vw, r: (clock.offsetWidth / 2 / vw) * 0.98 },
-    info: inkBox(main.querySelector('.cd__info'), vw)
+    info: inkBox(info, vw)
   };
 }
 
@@ -118,51 +122,51 @@ function useStage(main: RefObject<HTMLElement | null>, layoutKey: string): Stage
   return stage;
 }
 
-/** Start times of the fish thrown to Tux, queued so one lands before the next is thrown. */
-function useFish(likes: number | null, clockOffset: number): number[] {
-  const last = useRef<number | null>(null);
-  const [starts, setStarts] = useState<number[]>([]);
-  useEffect(() => {
-    const previous = last.current;
-    last.current = likes;
-    // The first count after a (re)connect is a baseline, not new likes.
-    if (previous === null || likes === null || likes <= previous) return;
-    const at = Date.now() + clockOffset;
-    const count = Math.min(MAX_FISH, likes - previous);
-    setStarts((list) => {
-      const pending = list.filter((start) => start + FISH_MS > at);
-      let next = Math.max(at, ...pending.map((start) => start + FISH_MS));
-      const added: number[] = [];
-      for (let i = 0; i < count && pending.length + added.length < MAX_FISH; i++, next += FISH_MS) added.push(next);
-      return [...pending, ...added];
-    });
-  }, [likes, clockOffset]);
-  return starts;
-}
+type Reaction = { kind: 'snowball' | 'fish'; start: number | null };
+const reactionDuration = { snowball: SNOWBALL_MS, fish: FISH_MS };
 
-/** Start times of snowballs: one when a new chat message asks for it, then a pause so chat cannot spam them. */
-function useSnowballs(messages: ChatMessage[], ready: boolean, clockOffset: number): number[] {
-  // The newest message already looked at; undefined until the first state arrives, which is history, not new.
-  const seen = useRef<string | null | undefined>(undefined);
-  const [starts, setStarts] = useState<number[]>([]);
+// Deliver chat reactions in gaps between full scenes. Keep just one pending
+// snowball and up to three fish, even if several minutes of chat arrive at once.
+function useReactions(messages: ChatMessage[], likes: number | null, clockOffset: number,
+  leg: Passage | null | undefined, end: number | null) {
+  const [queue, setQueue] = useState<Reaction[]>([]);
+  const previous = useRef<{ id: string | null; likes: number | null; at: number } | null>(null);
+  const lastSnow = useRef(-Infinity);
   useEffect(() => {
-    if (!ready) return;
-    const newest = messages.length ? messages[messages.length - 1].id : null;
-    const previous = seen.current;
-    seen.current = newest;
-    if (previous === undefined) return;
-    const from = previous === null ? 0 : messages.findIndex((message) => message.id === previous) + 1;
-    // The last seen message is gone (chat cleared or replaced): start over from here rather than replay history.
-    if (from === 0 && previous !== null) return;
-    if (!messages.slice(from).some((message) => SNOWBALL_WORDS.test(message.text))) return;
-    const at = Date.now() + clockOffset;
-    setStarts((list) => {
-      const last = list[list.length - 1];
-      if (last !== undefined && at - last < SNOWBALL_GAP_MS) return list;
-      return [...list.filter((start) => start + SNOWBALL_MS > at), at];
+    if (!leg || !end) {
+      previous.current = null;
+      lastSnow.current = -Infinity;
+      setQueue([]);
+      return;
+    }
+    const now = Date.now() + clockOffset;
+    const last = previous.current;
+    previous.current = { id: messages.at(-1)?.id ?? null, likes, at: leg.at };
+    if (!last || (leg.index === 0 && leg.at !== last.at)) {
+      setQueue([]);
+      lastSnow.current = -Infinity;
+      return;
+    }
+    const from = last.id === null ? 0 : messages.findIndex(message => message.id === last.id) + 1;
+    const snow = now - lastSnow.current >= SNOWBALL_GAP_MS && (last.id === null || from > 0)
+      && messages.slice(from).some(message => SNOWBALL_WORDS.test(message.text));
+    if (snow) lastSnow.current = now;
+    const fish = likes !== null && last.likes !== null ? Math.min(MAX_FISH, likes - last.likes) : 0;
+    setQueue(list => {
+      const items = list.filter(item => item.start === null || item.start + reactionDuration[item.kind] > now);
+      if (snow && !items.some(item => item.kind === 'snowball')) items.push({ kind: 'snowball', start: null });
+      const count = items.filter(item => item.kind === 'fish').length;
+      for (let i = 0; i < fish && count + i < MAX_FISH; i++) items.push({ kind: 'fish', start: null });
+      let next = now;
+      return items.map(({ kind, start }) => {
+        const duration = reactionDuration[kind];
+        if (start === null || start > now) start = reactionSlot(leg, next, duration, end);
+        next = start === null ? Infinity : start + duration;
+        return { kind, start };
+      });
     });
-  }, [messages, ready, clockOffset]);
-  return starts;
+  }, [clockOffset, messages, likes, leg, end]);
+  return queue;
 }
 
 function useReducedMotion(): boolean {
@@ -211,7 +215,23 @@ export default function CountdownPage() {
   const params = useOverlayParams();
   const { show, messages, clockOffset } = useEvents();
   const countdown = show?.countdown;
-  const endsAt = countdown?.endsAt ?? null;
+  // A standalone rehearsal shares the real artwork and title but never runs OBS controls.
+  const demo = params?.get('demo') === '1';
+  const [rehearsal, setRehearsal] = useState<Passage[]>([]);
+  useEffect(() => {
+    if (!demo || !show || rehearsal.length) return;
+    const start = Date.now() + clockOffset;
+    const draw = itinerary();
+    const first = WORLDS.find(world => world === params?.get('world'));
+    const home = homeWorld(start);
+    const legs = [draw(start, first === home ? 'orbit' : home, first)];
+    for (let offset = LEG_MS; offset < REHEARSAL_MS; offset += LEG_MS) {
+      legs.push(draw(start + offset, legs[legs.length - 1].to));
+    }
+    setRehearsal(legs);
+  }, [demo, show, rehearsal, clockOffset, params]);
+  const endsAt = demo ? (rehearsal.length ? rehearsal[0].at + REHEARSAL_MS : null) : countdown?.endsAt ?? null;
+  const durationMs = demo ? REHEARSAL_MS : countdown?.durationMs;
   const now = useNow(clockOffset, endsAt !== null && endsAt - (Date.now() + clockOffset) > -LIVE_HOLD_MS);
   const remaining = endsAt === null ? null : endsAt - now;
   // A page that watched this countdown reach zero keeps the live card; only a later reload falls back to idle.
@@ -219,23 +239,51 @@ export default function CountdownPage() {
   const basePhase = phaseOf(remaining);
   const phase = basePhase === 'idle' && endsAt !== null && remaining !== null && remaining <= 0 && watchedZero === endsAt ? 'live' : basePhase;
   const text = showText(params?.get('lang') ?? null);
-  const scene = params?.get('scene') ?? '';
+  const scene = demo ? '' : params?.get('scene') ?? '';
   const main = useRef<HTMLElement>(null);
-  const stage = useStage(main, `${phase}|${countdown?.title ?? ''}|${countdown?.topic ?? ''}`);
+  useEffect(() => {
+    // Warm the textures before a portal opens, including when an OBS source stays idle for hours.
+    for (const world of ['orbit', 'sunset']) {
+      for (const layer of ['sky', 'mid', 'front', ...(world === 'sunset' ? ['blades'] : [])]) {
+        const img = new Image();
+        img.src = `/voyage/${world}-${layer}.webp`;
+      }
+    }
+  }, []);
+  const stage = useStage(main, `${phase}|${text.locale}|${countdown?.title ?? ''}|${countdown?.topic ?? ''}`);
   const reducedMotion = useReducedMotion();
-  const fish = useFish(show?.likes.count ?? null, clockOffset);
-  const snowballs = useSnowballs(messages, show !== null, clockOffset);
-  const startedAt = endsAt === null ? 0 : endsAt - (countdown?.durationMs ?? 0);
   const animate = phase === 'running' && endsAt !== null && !reducedMotion;
-  const episode = animate && endsAt !== null ? episodeAt(now, endsAt, startedAt) : null;
-  // Reactions wait for no one: one that lands during a scene is simply skipped.
-  const active = (starts: number[], length: number) => starts.map((start) => now - start).find((t) => t >= 0 && t < length);
-  const fishT = active(fish, FISH_MS);
-  const snowballT = active(snowballs, SNOWBALL_MS);
-  let play: Scene | null = null;
-  if (stage && episode) play = playEpisode(episode, stage);
-  else if (stage && animate && snowballT !== undefined) play = snowballScene(snowballT, stage);
-  else if (stage && animate && fishT !== undefined) play = fishScene(fishT, stage);
+  const passage = demo
+    ? rehearsal.filter(leg => leg.at <= now).pop() ?? rehearsal[0]
+    : countdown?.passage;
+  const destination = passage?.to;
+  useEffect(() => {
+    if (!destination || ['polar', 'orbit', 'sunset'].includes(destination)) return;
+    const img = new Image();
+    img.src = `/voyage/${destination}.webp`;
+  }, [destination]);
+  const elapsed = passage ? Math.max(0, now - passage.at) : 0;
+  const vehicle = ['orbit', 'mars', 'arcade', 'neon', 'crystal', 'volcano', 'castle'].includes(destination ?? '') ? 'orbit'
+    : ['polar', 'lagoon', 'reef', 'venice', 'waterfall', 'lighthouse', 'istanbul', 'railway'].includes(destination ?? '') ? 'polar' : 'sunset';
+  const frame = stage && passage && animate && elapsed < FLIGHT_MS ? flight(stage, elapsed, vehicle) : null;
+  const world = !passage || phase === 'idle' ? homeWorld(show?.serverNow ?? 0)
+    : frame && elapsed < 3650 ? passage.from : passage.to;
+  // Give the flight, encounters and audience reactions separate time on each leg.
+  const episode = animate && endsAt !== null && passage
+    ? episodeAt(elapsed, (remaining ?? 0), passage.events ?? []) : null;
+  const clearTitle = episode && (
+    (episode.kind === 'saucer' && episode.t < 8000)
+    || (stage?.portrait && episode.kind === 'bubble' && episode.t < 6200)
+    || (stage?.portrait && episode.kind === 'star' && episode.t > 1800 && episode.t < 5900)
+  );
+  const queue = useReactions(messages, show?.likes.count ?? null, clockOffset, passage, endsAt);
+  const reaction = queue.find(({ start, kind }) => start !== null && start <= now && now < start + reactionDuration[kind]);
+  let play: Scene | null = frame?.scene ?? null;
+  if (!frame && stage && episode) play = playEpisode(episode, stage);
+  else if (!frame && stage && animate && reaction?.start != null) {
+    const draw = reaction.kind === 'snowball' ? snowballScene : fishScene;
+    play = draw(now - reaction.start, stage);
+  }
 
   // Switch scenes only after this page watched the countdown run out, never on a reload after the fact.
   const sawRunning = useRef(false);
@@ -254,21 +302,29 @@ export default function CountdownPage() {
   }, [phase, scene, endsAt]);
 
   const levels = dotLevels(phase, remaining ?? 0);
-  const progress = phase === 'running' && countdown?.durationMs ? Math.min(1, (remaining ?? 0) / countdown.durationMs) : phase === 'final' ? 0 : 1;
+  const progress = phase === 'running' && durationMs ? Math.min(1, (remaining ?? 0) / durationMs) : phase === 'final' ? 0 : 1;
   const digits = remaining !== null && (phase === 'running' || phase === 'final') ? clockText(phase, remaining) : '';
   const second = remaining !== null ? Math.ceil(remaining / 1000) : 0;
   const startsAt = endsAt !== null ? new Date(endsAt).toLocaleTimeString(text.locale, { hour: '2-digit', minute: '2-digit' }) : '';
 
   return (
-    <main ref={main} className={`cd cd--${phase}`}>
-      <link rel="stylesheet" href={FONT_HREF} precedence="default" />
-      <div className="cd__glow" />
-      {!reducedMotion && <Snowfall />}
-      {stage && <SnowBank ground={groundOf(stage)} depth={stage.portrait ? 2.6 : stage.height - groundOf(stage)} />}
+    <main ref={main}
+      className={`cd cd--${phase} cd--${world}${frame ? ' cd--travel' : ''}${frame?.air ? ' cd--air' : ''}`}
+      style={frame ? {
+        '--zoom': frame.zoom, '--clear': frame.clear, '--eclipse': frame.eclipse, '--ship': frame.ship
+      } as CSSProperties : undefined}
+    >
+      <Landscape world={world} />
       <EpisodeSprites scene={play} back />
 
       <div className="cd__clock">
         <svg className="cd__ring" viewBox="-500 -500 1000 1000" aria-hidden="true">
+          <defs>
+            <linearGradient id="polar-dial" x1="0" x2="1" y2="1">
+              <stop stopColor="#acf8fc" />
+              <stop offset="1" stopColor="#48ebc8" />
+            </linearGradient>
+          </defs>
           <circle className="cd__track" r={ARC_RADIUS} />
           <circle
             className="cd__arc"
@@ -285,7 +341,7 @@ export default function CountdownPage() {
                   key={i}
                   cx={Math.sin(angle) * RING_RADIUS}
                   cy={-Math.cos(angle) * RING_RADIUS}
-                  r={i % 5 === 0 ? 13 : 9}
+                  r={i % 5 === 0 ? 11 : 6}
                   className="cd__dot"
                   style={{ ['--lit' as string]: level }}
                 />
@@ -297,7 +353,7 @@ export default function CountdownPage() {
           ))}
         </svg>
 
-        <div className="cd__digits" aria-live="off">
+        <div className={`cd__digits ${digits.length > 5 ? 'cd__digits--long' : ''}`} aria-live="off">
           {digits.split('').map((char, i) =>
             char === ':' ? (
               <span key={`colon-${i}`} className="cd__colon">:</span>
@@ -309,22 +365,25 @@ export default function CountdownPage() {
         <div className="cd__live">{text.live}</div>
       </div>
 
-
-      <section className="cd__info">
+      <section className={clearTitle ? 'cd__info cd__info--clear' : 'cd__info'}>
         <h1 className="cd__title">{countdown?.title || text.soon}</h1>
         {countdown?.topic && <p className="cd__topic">{countdown.topic}</p>}
         {(phase === 'running' || countdown?.title) && <p className="cd__when">{phase === 'running' ? text.startsAt(startsAt) : text.soon}</p>}
       </section>
 
+      {stage && frame && passage && frame.t < 6.1 && <Portal stage={stage} frame={frame} world={vehicle} />}
       <Tux
         action={play ? play.tux.action : tuxAction(phase, now)}
-        line={TUX_LINES[Math.floor(now / (SLOT_MS * 2)) % TUX_LINES.length]}
+        line={phase === 'running' ? TUX_LINES[Math.floor(now / (SLOT_MS * 2)) % TUX_LINES.length] : undefined}
         className={play ? 'tux--roaming' : ''}
         style={play ? tuxStyle(play.tux) : undefined}
         gaze={play?.tux.gaze}
         rider={play?.tux.rider && stage ? <BugRider flying={play.tux.rider === 'bug-flying'} stage={stage} /> : null}
         headphones={!!show?.music && phase !== 'idle'}
-      />
+      >
+        <PolarTux />
+        {frame && frame.ship > 0 && passage && <Vehicle world={vehicle} />}
+      </Tux>
 
       <EpisodeSprites scene={play} back={false} />
     </main>

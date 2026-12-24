@@ -1,7 +1,7 @@
 /*
  * Show overlays: countdown, like goal, sponsor card, now playing, outro, plus the control page.
  * Overlays are sized in vw so a 1920×1080 or 3840×2160 browser source renders the same layout.
- * The countdown sits on the vertical centre line; a portrait source (the vertical canvas) gets its own stacked layout.
+ * Portrait sources get their own stacked countdown layout.
  */
 
 .cd,
@@ -44,25 +44,72 @@
   pointer-events: none;
 }
 
-.cd--final .cd__glow,
-.cd--live .cd__glow {
-  left: 50vw;
-  top: 28.125vw;
-  opacity: 1;
+.cd {
+  --cd-bg: #09142f;
+  --cd-ink: #fff9ef;
+  --cd-muted: #badce8;
+  --cd-lilac: #ffbc76;
+  --cd-dim: #3f6883;
+  --cd-tick: #a4f9e6;
+  --display: "Montserrat", "Arial", sans-serif;
+  --text-face: var(--display);
+  --dial: min(33vw, 52vh);
+  --clock-x: 26vw;
+  --clock-y: 47vh;
+  --tux-size: min(22vw, 31vh);
+  --tux-x: 74vw;
+  --floor: 93vh;
+  --fit: 1;
+}
+
+.cd__night, .cd__aurora, .cd__fjord {
+  position: absolute;
+  inset: 0;
+  background-position: center bottom;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+
+.cd__night {
+  background-image: url('/polar/sky.webp');
+}
+
+.cd__aurora {
+  inset: -8% -21% 20%;
+  background-image: url('/polar/aurora.webp');
+  mix-blend-mode: screen;
+  animation: polar-drift 28s ease-in-out alternate infinite;
+  transform-origin: center bottom;
+}
+
+@keyframes polar-drift {
+  0% { opacity: .74; transform: translateX(-7%) skewX(4deg); }
+  55% { opacity: .94; transform: translateX(2%) scaleY(1.08) skewX(-7deg); }
+  100% { opacity: .65; transform: translateX(7%) scaleY(.96) skewX(-4deg); }
+}
+
+.cd__fjord {
+  top: 33.333%;
+  background-image: url('/polar/fjord.webp');
 }
 
 .cd__clock {
   position: absolute;
-  left: 17vw;
-  top: 13.125vw;
-  width: 30vw;
-  height: 30vw;
-  transition: transform 0.9s cubic-bezier(0.7, 0, 0.2, 1);
+  width: var(--dial);
+  height: var(--dial);
+  left: calc(var(--clock-x) - var(--dial) / 2);
+  top: calc(var(--clock-y) - var(--dial) / 2);
+  opacity: 1;
+  transition: transform .86s cubic-bezier(.7,0,.2,1), opacity .5s;
 }
 
-.cd--final .cd__clock,
-.cd--live .cd__clock {
-  transform: translate(18vw, 0) scale(1.18);
+.cd--idle .cd__clock {
+  opacity: 0;
+  transform: scale(.8);
+}
+
+.cd--final .cd__clock, .cd--live .cd__clock {
+  transform: translate(calc(50vw - var(--clock-x)), calc(42vh - var(--clock-y))) scale(1.14);
 }
 
 .cd__ring {
@@ -72,28 +119,27 @@
 }
 
 .cd__track {
-  fill: none;
-  stroke: var(--cd-dim);
+  fill: rgba(5, 19, 52, .68);
+  stroke: #6aa6b9;
   stroke-width: 3;
 }
 
 .cd__arc {
   fill: none;
-  stroke: var(--cd-lilac);
-  stroke-width: 5;
+  stroke: url(#polar-dial);
+  stroke-width: 9;
   stroke-linecap: round;
-  opacity: 0.55;
 }
 
 .cd__dot {
-  /* --lit runs 0..1: off dots stay visible as dim slate so the ring keeps its shape. */
-  fill: color-mix(in srgb, var(--cd-lilac) calc(var(--lit) * 100%), var(--cd-dim));
+  fill: color-mix(in srgb, var(--cd-tick) calc(var(--lit) * 100%), var(--cd-dim));
 }
 
 .cd__tick {
   stroke: var(--cd-tick);
   stroke-width: 5;
   stroke-linecap: round;
+  opacity: .5;
 }
 
 .cd__dots {
@@ -101,43 +147,24 @@
 }
 
 .cd__dots--pulse {
-  animation: cd-pulse 1s cubic-bezier(0.2, 0.7, 0.3, 1);
+  animation: cd-pulse 1s cubic-bezier(.2,.7,.3,1);
 }
 
 @keyframes cd-pulse {
-  0% {
-    transform: scale(1.045);
-  }
-  100% {
-    transform: scale(1);
-  }
+  from { transform: scale(1.045); }
+  to { transform: scale(1); }
 }
 
-/* At zero the ring collapses into the centre and the live line takes its place.
-   A keyframe animation rather than a transition, so it plays even if the group is remounted. */
-.cd--live .cd__dots {
-  animation: cd-collapse 0.75s cubic-bezier(0.6, 0, 0.8, 0.25) both;
+.cd--live .cd__ring {
+  animation: cd-collapse .75s cubic-bezier(.6,0,.8,.25) both;
 }
 
 @keyframes cd-collapse {
-  0% {
-    transform: scale(1.06);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(0) rotate(120deg);
-    opacity: 0;
-  }
+  from { transform: scale(1.03); opacity: 1; }
+  to { transform: scale(0) rotate(120deg); opacity: 0; }
 }
 
-.cd--live .cd__arc,
-.cd--live .cd__track,
-.cd--live .cd__tick {
-  opacity: 0;
-  transition: opacity 0.4s ease;
-}
-
-.cd__digits {
+.cd__digits, .cd__live {
   position: absolute;
   inset: 0;
   display: flex;
@@ -145,228 +172,165 @@
   justify-content: center;
   font-family: var(--display);
   font-weight: 800;
-  font-size: 8.4vw;
+  font-size: calc(var(--dial) * .209);
   line-height: 1;
-  letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 .025em .1em #102544;
+}
+
+.cd__digits--long {
+  font-size: calc(var(--dial) * .17);
 }
 
 .cd__digit {
-  display: inline-block;
-  width: 0.56em;
+  width: .739em;
   text-align: center;
-  animation: cd-roll 0.42s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: cd-roll .32s cubic-bezier(.2,.8,.2,1);
 }
 
 @keyframes cd-roll {
-  from {
-    transform: translateY(-0.22em);
-    opacity: 0;
-  }
-  to {
-    transform: none;
-    opacity: 1;
-  }
+  from { transform: translateY(-.12em); opacity: .76; }
+  to { transform: none; opacity: 1; }
 }
 
 .cd__colon {
-  display: inline-block;
-  width: 0.3em;
+  width: .425em;
   text-align: center;
-  color: var(--cd-muted);
-  transform: translateY(-0.06em);
+  color: #ffad63;
+  transform: translateY(-.055em);
 }
 
 .cd--final .cd__digits {
-  font-size: 13vw;
+  font-size: calc(var(--dial) * .43);
 }
 
 .cd--final .cd__digit {
-  width: auto;
-  animation: cd-drop 1s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: cd-drop .9s cubic-bezier(.2,.8,.2,1);
 }
 
 @keyframes cd-drop {
-  0% {
-    transform: scale(1.35);
-    opacity: 0;
-  }
-  25% {
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
+  0% { transform: scale(1.25); opacity: .2; }
+  25% { opacity: 1; }
+  100% { transform: scale(1); }
 }
 
 .cd__live {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--display);
-  font-weight: 800;
-  font-size: 6.2vw;
+  font-size: calc(var(--dial) * .226);
   white-space: nowrap;
   opacity: 0;
-  pointer-events: none;
 }
 
 .cd--live .cd__live {
-  animation: cd-live 1s cubic-bezier(0.2, 0.8, 0.2, 1) 0.45s both;
+  animation: cd-live .87s cubic-bezier(.2,.8,.2,1) .45s both;
 }
 
 @keyframes cd-live {
-  from {
-    opacity: 0;
-    letter-spacing: 0.35em;
-  }
-  to {
-    opacity: 1;
-    letter-spacing: 0.01em;
-  }
+  from { opacity: 0; transform: scale(.84); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 .cd__info {
   position: absolute;
-  left: 53vw;
-  top: 28.125vw;
-  width: 38vw;
-  transform: translateY(-50%);
-  transition: opacity 0.6s ease, transform 0.9s cubic-bezier(0.7, 0, 0.2, 1);
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  left: 48vw;
+  top: 11vh;
+  width: 46vw;
+  height: 32vh;
+  font-size: calc(min(4.1vw, 7.2vh) * var(--fit));
+  text-shadow: 0 .035em .19em #061027, 0 0 .6em #071c3f;
+  overflow-wrap: anywhere;
+  transition: opacity .45s, transform .86s cubic-bezier(.7,0,.2,1);
 }
 
-.cd--final .cd__info,
-.cd--live .cd__info {
+.cd__info > * {
+  flex: none;
+  margin: 0;
+}
+
+.cd--idle .cd__info {
+  top: 21vh;
+  height: 53vh;
+  left: 8vw;
+  width: 49vw;
+  font-size: calc(min(5vw, 8.9vh) * var(--fit));
+}
+
+.cd--idle {
+  --tux-size: min(32vw, 51vh);
+}
+
+.cd--final .cd__info, .cd--live .cd__info {
   opacity: 0;
-  transform: translate(6vw, -50%);
+  transform: translateY(-5vh);
 }
 
 .cd__title {
-  margin: 0;
   font-family: var(--display);
+  font-size: 1em;
   font-weight: 800;
-  font-size: 4.6vw;
-  line-height: 0.98;
-  letter-spacing: 0.005em;
+  line-height: 1.08;
+  letter-spacing: -.039em;
   text-wrap: balance;
 }
 
 .cd__topic {
-  margin: 1.1vw 0 0;
-  font-size: 1.55vw;
-  line-height: 1.35;
-  color: var(--cd-ink);
-  opacity: 0.86;
+  margin-top: .7em;
+  font-size: .48em;
+  line-height: 1.25;
   text-wrap: pretty;
 }
 
 .cd__when {
-  margin: 2vw 0 0;
-  font-family: var(--display);
-  font-weight: 600;
-  font-size: 3vw;
-  color: var(--cd-lilac);
+  margin-top: .65em;
+  font-size: .58em;
+  line-height: 1.15;
+  font-weight: 650;
+  letter-spacing: -.028em;
+  color: #ffcb91;
 }
 
-/* Portrait canvas (vertical stream): ring on top, text centred under it. 177.78vw is the full height at 9:16. */
 @media (max-aspect-ratio: 1/1) {
-  .cd__glow {
-    left: 50vw;
-    top: 74vw;
-    width: 120vw;
-    height: 120vw;
+  .cd {
+    --dial: min(65vw, 30vh);
+    --clock-x: 50vw;
+    --clock-y: 31vh;
+    --floor: 89vh;
+    --tux-x: 50vw;
+    --tux-size: min(40vw, 17.8vh);
   }
-  .cd--final .cd__glow,
-  .cd--live .cd__glow {
-    top: 88.9vw;
+  .cd--idle {
+    --tux-size: min(62vw, 36vh);
   }
-  .cd__clock {
-    left: 14vw;
-    top: 38vw;
-    width: 72vw;
-    height: 72vw;
+  .cd__aurora {
+    inset: -8% -44% 20%;
   }
-  .cd--final .cd__clock,
-  .cd--live .cd__clock {
-    transform: translate(0, 14.9vw) scale(1.12);
+  .cd__night, .cd__aurora {
+    background-size: auto 100%;
   }
-  .cd__digits {
-    font-size: 20vw;
+  .cd__fjord {
+    background-size: 180% 100%;
   }
-  .cd--final .cd__digits {
-    font-size: 31vw;
-  }
-  .cd__live {
-    font-size: 13vw;
-  }
-  .cd__info {
-    left: 8vw;
-    top: 118vw;
-    width: 84vw;
+  .cd__info, .cd--idle .cd__info {
+    left: 6vw;
+    width: 88vw;
+    top: 47vh;
+    height: 15.5vh;
     text-align: center;
-    transform: none;
+    font-size: calc(min(7.8vw, 4vh) * var(--fit));
   }
-  .cd--final .cd__info,
-  .cd--live .cd__info {
-    transform: translateY(6vw);
-  }
-  .cd__title {
-    font-size: 11vw;
-  }
-  .cd__topic {
-    margin-top: 2.4vw;
-    font-size: 4.2vw;
-  }
-  .cd__when {
-    margin-top: 4vw;
-    font-size: 7vw;
+  .cd--idle .cd__info {
+    top: 16vh;
+    height: 26vh;
+    font-size: calc(min(9vw, 6.5vh) * var(--fit));
   }
 }
 
-/* The idle state breathes slowly so a frozen frame is never mistaken for a dead source. */
-.cd--idle .cd__dots {
-  animation: cd-breathe 4s ease-in-out infinite;
-}
-
-@keyframes cd-breathe {
-  0%,
-  100% {
-    opacity: 0.55;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-/* ---------- Countdown: snow and scenes ---------- */
-
-.snow,
-.cd__episode {
+.snow, .cd__episode {
   position: absolute;
   inset: 0;
   pointer-events: none;
-}
-
-/* The snow Tux stands on: moonlit blue-grey that darkens with depth, with frost along its edge. */
-.cd__bank {
-  position: absolute;
-  left: 0;
-  width: 100vw;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.cd__bank-body {
-  fill: url(#cd-bank-fill);
-}
-
-.cd__bank-rim {
-  fill: none;
-  stroke: rgba(236, 234, 246, 0.5);
-  stroke-width: 0.18;
 }
 
 /* Each flake falls with `translate` and sways with `transform`, two animations that compose. */
@@ -1477,17 +1441,124 @@
   100% { opacity: 0; transform: translate(14px, -24px); }
 }
 
+/* The head strip contains 15 yaw angles. Integer interpolation selects complete frames. */
+@property --polar-turn {
+  syntax: "<integer>";
+  inherits: true;
+  initial-value: 0;
+}
+
 .cd .tux {
-  right: 6vw;
-  bottom: 3vw;
-  width: 14vw;
-  /* Scenes move Tux around this point. No transition: a scene cut short puts Tux straight back home
-     instead of gliding it across the canvas. */
+  left: calc(var(--tux-x) - var(--tux-size) / 2);
+  width: var(--tux-size);
+  top: calc(var(--floor) - var(--tux-size) * 1.18);
   transform-origin: 50% 60%;
+  transition: --polar-turn .42s ease-in-out;
 }
 
 .cd .tux--roaming {
   will-change: transform;
+}
+
+.cd .tux__shadow {
+  fill: #102b60;
+  opacity: .57;
+  filter: blur(4px);
+}
+
+.cd .tux__eyes {
+  transform-origin: 100px 78px;
+}
+
+.cd .tux__happy, .cd .tux__lids {
+  stroke: #1b1625;
+  stroke-width: 4;
+}
+
+.cd .tux__haha {
+  display: none;
+}
+
+.cd .tux__zs {
+  fill: #fff9ef;
+  text-shadow: 0 1px 4px #09142f;
+}
+
+.cd .tux__flipper--l { transform-origin: 52px 126px; }
+.cd .tux__flipper--r { transform-origin: 148px 126px; }
+.cd .tux--hold .tux__flipper--r { transform: rotate(-123deg); }
+
+.polar-head {
+  transform-origin: 100px 118px;
+  animation: polar-nod 2.4s ease-in-out infinite;
+}
+
+.polar-strip {
+  transform: translateX(calc(-1120px - 160px * var(--polar-turn)));
+}
+
+.polar-face {
+  transform: translateX(calc(3.25px * var(--polar-turn)));
+}
+
+.polar-tail {
+  transform-origin: 131px 126px;
+  animation: polar-breeze 2.4s ease-in-out infinite;
+}
+
+@keyframes polar-breeze {
+  0%, 100% { transform: rotate(7deg); }
+  60% { transform: rotate(-12deg); }
+}
+
+@keyframes polar-nod {
+  0%, 100% { transform: rotate(3deg); }
+  28% { transform: translateY(2px) rotate(-1deg); }
+  50% { transform: translateY(-2px) rotate(-4deg); }
+  78% { transform: translateY(1px) rotate(1deg); }
+}
+
+.cd .tux--sleep .polar-head {
+  animation: polar-doze 3.6s ease-in-out infinite;
+}
+
+@keyframes polar-doze {
+  0%, 100% { transform: translateY(5px) rotate(-8deg); }
+  48% { transform: translateY(1px) rotate(-4deg); }
+}
+
+.cd .tux--groove:not(.tux--gaze) .polar-head, .cd .tux--walk .polar-head {
+  animation: polar-nod 2.4s ease-in-out infinite, polar-glance 6s ease-in-out infinite;
+}
+
+@keyframes polar-glance {
+  0%, 100% { --polar-turn: 0; }
+  14%, 41% { --polar-turn: -6; }
+  55%, 63% { --polar-turn: -1; }
+  72%, 83% { --polar-turn: 4; }
+}
+
+/* Lean over the planted foot while the other foot swings forward. */
+.cd :is(.tux--walk, .tux--run, .tux--stroll) .tux__foot {
+  animation-name: polar-step;
+}
+
+@keyframes polar-step {
+  0%, 50%, 100% { transform: none; }
+  19% { transform: translate(-4px, -8px) rotate(-15deg); }
+  36% { transform: translate(-5px, -3px) rotate(-5deg); }
+}
+
+.cd .tux__zs text:last-child {
+  transform-origin: 166px 20px;
+  translate: 7px -9px;
+}
+
+.cd .tux--look { --polar-turn: -6; }
+.cd .tux--wave { --polar-turn: 3; }
+.cd .tux--say { --polar-turn: -3; }
+.cd .tux--dance .polar-tail, .cd .tux--run .polar-tail {
+  animation-duration: .48s;
 }
 
 .ou .tux {
@@ -1496,13 +1567,9 @@
   margin-top: 4.5vw;
 }
 
-@media (max-aspect-ratio: 1/1) {
-  .cd .tux {
-    right: 8vw;
-    top: 9vw;
-    bottom: auto;
-    width: 21vw;
-    --tux-look-y: 3px;
+@media (prefers-reduced-motion: reduce) {
+  .cd .tux *, .cd__aurora, .cd .cd__digit, .cd .cd__dots {
+    animation: none !important;
   }
 }
 
