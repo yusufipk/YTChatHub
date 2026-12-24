@@ -158,7 +158,7 @@ export async function startBackend() {
       emit({ type: 'messages', messages: store });
       for (const id of saved.shown) shown.add(id);
       emit({ type: 'shown', ids: shownIds() });
-      show.importSession(saved.session);
+      show.importSession(saved.session, saved.messages);
       console.log(`[Backend] Restored ${store.length} messages of ${liveId}`);
     } else {
       // Stats and credits survive a disconnect, so the end screen can still roll after one; a new stream starts clean.

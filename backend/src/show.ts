@@ -91,6 +91,8 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
   let musicMtime = 0;
 
   const stats = { messages: 0, chatters: new Set<string>(), supporters: [] as Supporter[] };
+  // Jewel gifts name their sender but carry no channel id, so the two are matched here to count that person once.
+  const channelByName = new Map<string, string>();
 
   function load(): Persisted {
     try {
@@ -144,10 +146,18 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
     return { messages: stats.messages, chatters: stats.chatters.size, likes, supporters: [...stats.supporters] };
   }
 
+  /** Remembers which channel a name belongs to and drops the entry that name had while the channel was unknown. */
+  function linkName(message: ChatMessage) {
+    if (!message.authorChannelId) return;
+    channelByName.set(message.author, message.authorChannelId);
+    stats.chatters.delete(message.author);
+  }
+
   /** Counts every chat message for the outro; Super Chats, gifts and memberships also go on the credits. */
   function recordMessage(message: ChatMessage) {
     stats.messages += 1;
-    stats.chatters.add(message.authorChannelId || message.author);
+    linkName(message);
+    stats.chatters.add(message.authorChannelId || channelByName.get(message.author) || message.author);
     if (stats.supporters.length >= MAX_SUPPORTERS) return;
     if (message.superChat) {
       const { amount, currency } = message.superChat;
@@ -167,9 +177,12 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
     return { messages: stats.messages, chatters: [...stats.chatters], supporters: [...stats.supporters] };
   }
 
-  function importSession(saved: SavedSession) {
+  /** `messages` are the restored ones; they show which saved names belong to a channel that is saved as well. */
+  function importSession(saved: SavedSession, messages: ChatMessage[]) {
     stats.messages = saved.messages;
     stats.chatters = new Set(saved.chatters);
+    channelByName.clear();
+    messages.forEach(linkName);
     stats.supporters.length = 0;
     stats.supporters.push(...saved.supporters.slice(0, MAX_SUPPORTERS));
   }
@@ -177,6 +190,7 @@ export function createShow(options: { dataDir: string; emit: (show: ShowState) =
   function resetSession() {
     stats.messages = 0;
     stats.chatters.clear();
+    channelByName.clear();
     stats.supporters.length = 0;
     likes = null;
     viewers = null;
