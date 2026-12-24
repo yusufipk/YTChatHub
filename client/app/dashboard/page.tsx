@@ -110,12 +110,12 @@ export default function DashboardPage() {
     const supers: ChatMessage[] = [];
     const members: ChatMessage[] = [];
     for (const message of messages) {
-      if (!matches(message, needle)) continue;
       if (message.superChat || message.gift) supers.push(message);
       else if (message.membershipGift || message.membershipGiftPurchase) members.push(message);
       else chat.push(message);
     }
-    return { chat, supers, members };
+    const filter = (all: ChatMessage[]) => ({ all, messages: all.filter((message) => matches(message, needle)) });
+    return { chat: filter(chat), supers: filter(supers), members: filter(members) };
   }, [messages, needle]);
 
   const renderCard = (message: ChatMessage) => (
@@ -147,7 +147,7 @@ export default function DashboardPage() {
             stream={stream}
             poll={poll}
             gifts={gifts}
-            counts={{ chat: groups.chat.length, super: groups.supers.length, members: groups.members.length }}
+            counts={{ chat: groups.chat.messages.length, super: groups.supers.messages.length, members: groups.members.messages.length }}
             search={search}
             searchRef={searchRef}
             onSearch={setSearch}
@@ -164,7 +164,7 @@ export default function DashboardPage() {
                 {t.chat}
                 {needle && <span className="panel__note">{t.filtered}</span>}
               </div>
-              <ChatList messages={groups.chat} paused={paused} render={renderCard} empty={needle ? t.noMatch : t.waiting} />
+              <ChatList {...groups.chat} paused={paused} render={renderCard} empty={needle ? t.noMatch : t.waiting} />
             </div>
             <div className="side">
               <div className="panel">
@@ -172,14 +172,14 @@ export default function DashboardPage() {
                   <Sparkles size={13} />
                   {t.supersAndGifts}
                 </div>
-                <ChatList messages={groups.supers} render={renderCard} empty={t.noSupers} />
+                <ChatList {...groups.supers} render={renderCard} empty={t.noSupers} />
               </div>
               <div className="panel">
                 <div className="panel__head">
                   <Gift size={13} />
                   {t.memberships}
                 </div>
-                <ChatList messages={groups.members} render={renderCard} empty={t.noMembers} />
+                <ChatList {...groups.members} render={renderCard} empty={t.noMembers} />
               </div>
             </div>
           </section>
