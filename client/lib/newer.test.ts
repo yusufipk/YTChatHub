@@ -24,6 +24,11 @@ test('the count says so when the marked message is gone', () => {
   assert.equal(countNewer(list(300, 500), list(300, 500), markEnd(list(0, 200))), '200+');
 });
 
+test('a list that was empty at the mark says so once it is full', () => {
+  assert.equal(countNewer(list(0, 199), list(0, 199), markEnd([])), '199');
+  assert.equal(countNewer(list(300, 500), list(300, 500), markEnd([])), '200+');
+});
+
 test('a search only narrows the count', () => {
   const all = list(0, 10);
   const odd = all.filter((m) => m.text === 'odd');

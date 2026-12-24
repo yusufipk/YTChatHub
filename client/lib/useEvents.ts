@@ -23,7 +23,7 @@ export type EventsState = {
   clockOffset: number;
 };
 
-const MAX_REGULAR = 200;
+export const MAX_REGULAR = 200;
 const EVENT_TYPES = new Set<ServerEventType>(['init', 'message', 'selection', 'poll', 'status', 'show', 'clear', 'gifts', 'messages', 'shown']);
 const RETRY_BASE_MS = 1_000;
 const RETRY_CAP_MS = 10_000;
