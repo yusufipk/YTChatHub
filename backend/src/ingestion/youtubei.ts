@@ -201,16 +201,18 @@ export async function bootstrapInnertube(videoId: string, onViewers: (count: Vie
 /**
  * youtubei.js hands a small batch out one message at a time, up to a second apart, and asks YouTube for more only after
  * the last one. The dashboard is read live, so a batch goes out as soon as it is here. Called with an empty list, the
- * library's own callback waits 2 seconds and polls again.
+ * library's own callback waits 2 seconds and polls again. Should an update of the library drop this queue, messages
+ * still arrive, at the library's pace.
  */
 function deliverAtOnce(liveChat: YT.LiveChat): void {
-  const queue = liveChat.smoothed_queue;
-  const pollAgain = queue.callback;
+  const queue: YT.LiveChat['smoothed_queue'] | undefined = liveChat.smoothed_queue;
+  const pollAgain = queue?.callback;
+  if (!pollAgain) return;
   queue.callback = (actions) => {
     for (const action of actions) {
       if (liveChat.running) liveChat.emit('chat-update', action);
     }
-    pollAgain?.([]);
+    pollAgain([]);
   };
 }
 

@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { ChatMessage } from '@shared/chat';
 import Innertube, { LiveChatContinuation, YT } from 'youtubei.js';
@@ -281,6 +282,17 @@ test('a batch reaches the dashboard at once and the next request follows two sec
   assert.equal(messages[3].id, 'd');
   const gap = requests[1] - requests[0];
   assert.ok(gap >= 1950 && gap < 4000, `requests were ${gap} ms apart`);
+});
+
+test('a chat without the smoothing queue still connects and delivers', async (t) => {
+  delete process.env.YT_COOKIE_FILE;
+  const liveChat = Object.assign(new EventEmitter(), { start() {}, stop() {} });
+  t.mock.method(Innertube, 'create', async () => ({ getInfo: async () => ({ getLiveChat: () => liveChat }) }));
+  const { emitter } = await bootstrapInnertube('aaaaaaaaaaa', () => {});
+  const ids: string[] = [];
+  emitter.on('message', (message) => ids.push(message.id));
+  liveChat.emit('chat-update', add(textItem('a')));
+  assert.deepEqual(ids, ['a']);
 });
 
 test('nothing is delivered or requested after the chat is stopped', async (t) => {
