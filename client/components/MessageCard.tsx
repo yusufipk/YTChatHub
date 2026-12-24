@@ -1,6 +1,7 @@
 'use client';
 
 import { Gift } from 'lucide-react';
+import { memo } from 'react';
 import type { ChatMessage } from '@shared/chat';
 import { proxyImageUrl } from '../lib/imageProxy';
 import { GIFT_ACCENT, formatAmount, formatTime } from '../lib/format';
@@ -16,7 +17,8 @@ type Props = {
   onLink: (url: string) => void;
 };
 
-export function MessageCard({ message, selected, wasSelected, onSelect, onLink }: Props) {
+/** Memoised: a busy panel holds hundreds of cards and every new message renders the lists again. */
+export const MessageCard = memo(function MessageCard({ message, selected, wasSelected, onSelect, onLink }: Props) {
   const t = useStrings();
   const kind = message.superChat || message.gift ? 'super' : message.membershipGift || message.membershipGiftPurchase ? 'member' : 'chat';
   const className = ['card', `card--${kind}`, selected && 'card--selected', wasSelected && 'card--seen'].filter(Boolean).join(' ');
@@ -56,4 +58,4 @@ export function MessageCard({ message, selected, wasSelected, onSelect, onLink }
       )}
     </button>
   );
-}
+});
