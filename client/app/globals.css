@@ -471,6 +471,15 @@ select:focus {
   color: var(--blue);
 }
 
+.panel__note + .panel__note {
+  margin-left: 8px;
+}
+
+.panel__note--paused {
+  font-weight: 650;
+  color: var(--amber);
+}
+
 .list {
   position: relative;
   flex: 1;
@@ -492,9 +501,9 @@ select:focus {
   color: var(--muted);
 }
 
-.list__jump,
-.list__paused {
+.list__jump {
   position: absolute;
+  bottom: 10px;
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
@@ -508,17 +517,8 @@ select:focus {
   border: 1px solid var(--line-strong);
   background: var(--panel-3);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
-}
-
-.list__jump {
-  bottom: 10px;
   cursor: pointer;
   color: var(--text);
-}
-
-.list__paused {
-  top: 8px;
-  color: var(--amber);
 }
 
 /* Message cards */

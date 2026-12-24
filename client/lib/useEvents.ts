@@ -60,6 +60,9 @@ function append(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
   });
 }
 
+/** Whether a list of regular messages has reached the cap, so that older ones may be gone. */
+export const isFull = (regular: ChatMessage[]): boolean => regular.length >= MAX_REGULAR;
+
 type Action = ServerEvent | { type: 'stream'; stream: StreamState };
 
 function reducer(state: EventsState, action: Action): EventsState {

@@ -15,6 +15,8 @@ import { createChatHistory, replayKey } from './chatHistory';
 
 const MAX_REGULAR_MESSAGES = 200;
 const MAX_SPECIAL_MESSAGES = 500;
+// A paused dashboard still lists messages that have left the store, so the latest of those stay selectable.
+const MAX_OLDER_MESSAGES = 800;
 const RETRY_LIMIT = 30;
 const RETRY_BASE_MS = 2000;
 const RETRY_CAP_MS = 30_000;
@@ -28,8 +30,8 @@ type Bus = EventEmitter<{ event: (event: ServerEvent) => void }>;
 const isSpecial = (m: ChatMessage) => !!(m.superChat || m.gift || m.membershipGift || m.membershipGiftPurchase);
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Drops the oldest messages of each class past its cap, in place, without allocating. */
-function trimMessages(store: ChatMessage[]): void {
+/** Moves the oldest messages of each class past its cap out of `store` and into `older`, which has a cap of its own. */
+function trimMessages(store: ChatMessage[], older: ChatMessage[]): void {
   let regular = 0;
   let special = 0;
   for (const m of store) isSpecial(m) ? special++ : regular++;
@@ -41,11 +43,13 @@ function trimMessages(store: ChatMessage[]): void {
   for (const m of store) {
     if (isSpecial(m) ? dropSpecial > 0 : dropRegular > 0) {
       isSpecial(m) ? dropSpecial-- : dropRegular--;
+      older.push(m);
       continue;
     }
     store[write++] = m;
   }
   store.length = write;
+  if (older.length > MAX_OLDER_MESSAGES) older.splice(0, older.length - MAX_OLDER_MESSAGES);
 }
 
 export async function startBackend() {
@@ -67,6 +71,7 @@ export async function startBackend() {
   }
 
   const store: ChatMessage[] = [];
+  const older: ChatMessage[] = [];
   const bus: Bus = new EventEmitter();
   const mockEnabled = process.env.MOCK_CHAT === '1';
   let selection: ChatMessage | null = null;
@@ -148,12 +153,12 @@ export async function startBackend() {
     if (saved) {
       // Same stream as before a restart or disconnect: bring back its chat and credits instead of starting clean.
       store.push(...saved.messages);
-      trimMessages(store);
+      trimMessages(store, older);
       expectReplays();
       emit({ type: 'messages', messages: store });
       for (const id of saved.shown) shown.add(id);
       emit({ type: 'shown', ids: shownIds() });
-      show.importSession(saved.session);
+      show.importSession(saved.session, saved.messages);
       console.log(`[Backend] Restored ${store.length} messages of ${liveId}`);
     } else {
       // Stats and credits survive a disconnect, so the end screen can still roll after one; a new stream starts clean.
@@ -180,15 +185,15 @@ export async function startBackend() {
     }
     store.push(message);
     if (historyLiveId) history.schedule();
-    trimMessages(store);
+    trimMessages(store, older);
     show.recordMessage(message);
     emit({ type: 'message', message });
   }
 
-  /** Only ids still in the store: trimmed messages cannot be shown again, so their ids would only pile up. */
+  /** Only ids that can still be selected; the rest would only pile up. */
   function shownIds(): string[] {
     if (shown.size === 0) return [];
-    const kept = new Set(store.map((message) => message.id));
+    const kept = new Set([...older, ...store].map((message) => message.id));
     for (const id of shown) if (!kept.has(id)) shown.delete(id);
     return [...shown];
   }
@@ -210,6 +215,7 @@ export async function startBackend() {
 
   function clearStore() {
     store.length = 0;
+    older.length = 0;
     shown.clear();
     emit({ type: 'clear' });
     if (selection) setSelection(null);
@@ -359,7 +365,7 @@ export async function startBackend() {
       reply.status(400);
       return { error: 'id is required' };
     }
-    const message = store.find((item) => item.id === id);
+    const message = [...store, ...older].find((item) => item.id === id);
     if (!message) {
       reply.status(404);
       return { error: 'message not found' };
@@ -449,6 +455,7 @@ export async function startBackend() {
     if (process.env.YOUTUBE_LIVE_ID) console.warn('[Backend] Ignoring invalid YOUTUBE_LIVE_ID');
     startMock();
   }
+  return fastify;
 }
 
 if (require.main === module) {

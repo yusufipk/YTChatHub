@@ -1,6 +1,6 @@
 import type { ChatMessage, Badge, MessageRun, SuperChatInfo, Poll } from '@shared/chat';
 import EventEmitter from 'eventemitter3';
-import Innertube from 'youtubei.js';
+import Innertube, { type YT } from 'youtubei.js';
 import { currentGiftPrices, giftAsset, lookupJewels, refreshGiftPrices, type GiftPrices } from './giftCatalog';
 
 export type IngestionContext = {
@@ -111,6 +111,7 @@ export async function bootstrapInnertube(videoId: string, onViewers: (count: Vie
     throw new Error('YOUTUBE_LIVE_ID is required to bootstrap Innertube');
   }
   seenIds.clear();
+  if (videoId !== currentVideoId) heldItems.clear();
   unhandledLogged = 0;
   unknownRenderers.clear();
   unpricedGifts.clear();
@@ -153,7 +154,7 @@ export async function bootstrapInnertube(videoId: string, onViewers: (count: Vie
       return;
     }
 
-    const normalized = normalizeAction(action);
+    const normalized = normalizeAction(releaseHeldItem(action));
     if (normalized) {
       emitter.emit('message', normalized);
     } else {
@@ -189,11 +190,30 @@ export async function bootstrapInnertube(videoId: string, onViewers: (count: Vie
 
   liveChat.on('end', () => emitter.emit('end'));
 
+  deliverAtOnce(liveChat);
   console.log('[Ingestion] Starting live chat listener...');
   liveChat.start();
   console.log('[Ingestion] Live chat listener started');
 
   return { client, liveChat, videoId, title, likeCount, emitter };
+}
+
+/**
+ * youtubei.js hands a small batch out one message at a time, up to a second apart, and asks YouTube for more only after
+ * the last one. The dashboard is read live, so a batch goes out as soon as it is here. Called with an empty list, the
+ * library's own callback waits 2 seconds and polls again. Should an update of the library drop this queue, messages
+ * still arrive, at the library's pace.
+ */
+function deliverAtOnce(liveChat: YT.LiveChat): void {
+  const queue: YT.LiveChat['smoothed_queue'] | undefined = liveChat.smoothed_queue;
+  const pollAgain = queue?.callback;
+  if (!pollAgain) return;
+  queue.callback = (actions) => {
+    for (const action of actions) {
+      if (liveChat.running) liveChat.emit('chat-update', action);
+    }
+    pollAgain([]);
+  };
 }
 
 // Action and item types that are dropped on purpose; anything else is logged so new chat features can be mapped.
@@ -228,6 +248,8 @@ const UNHANDLED_LOG_CAP = 200;
 let unhandledLogged = 0;
 const unknownRenderers = new Set<string>();
 const unpricedGifts = new Set<string>();
+/** Ids of placeholders still waiting for review; kept across a reconnect to the same video. */
+const heldItems = new Set<string>();
 let currentVideoId: string | null = null;
 
 /** Logs the raw shape of chat actions nothing maps yet, capped so a busy chat cannot flood the log. */
@@ -387,10 +409,10 @@ function extractSuperChatInfo(item: any): SuperChatInfo | undefined {
   let currency = '';
 
   if (amountText) {
-    // Handles $5.00, 5,00 EUR, TRY 55 and similar: symbol or code on either side of the number.
-    const match = amountText.match(/([\$\€\£\¥\₹\₺]|[A-Z]{2,3})?\s*([\d,\.]+)\s*([\$\€\£\¥\₹\₺]|[A-Z]{2,3})?/);
+    // $5.00, CA$5.00, TRY 55, 5,00 kr: whatever stands next to the number is the currency, so new ones need no list here.
+    const match = amountText.match(/^(\D*)(\d(?:[\d.,\s]*\d)?)(.*)$/);
     if (match) {
-      currency = match[1] || match[3] || '';
+      currency = match[1].trim() || match[3].trim();
       amount = match[2];
     } else {
       amount = amountText;
@@ -485,6 +507,23 @@ export function normalizeGift(item: any, prices: GiftPrices | null = currentGift
   };
 }
 
+/**
+ * A message YouTube holds for review arrives as an empty placeholder, and a later replace action carries its text once
+ * it is approved. That replacement is a new message for us; any other replace action touches one that is already listed.
+ */
+function releaseHeldItem(action: any): any {
+  const item = action?.item;
+  if (action?.type === 'AddChatItemAction' && item?.type === 'LiveChatPlaceholderItem' && item.id) {
+    if (heldItems.size >= SEEN_IDS_CAP) heldItems.clear();
+    heldItems.add(String(item.id));
+  }
+  if (action?.type !== 'ReplaceChatItemAction' || !heldItems.has(String(action.target_item_id))) return action;
+  const replacement = action.replacement_item;
+  if (!replacement || replacement.type === 'LiveChatPlaceholderItem') return action;
+  heldItems.delete(String(action.target_item_id));
+  return { type: 'AddChatItemAction', item: replacement };
+}
+
 function normalizeAction(action: any): ChatMessage | null {
   if (!action || action.type !== 'AddChatItemAction') {
     return null;
@@ -510,8 +549,8 @@ function normalizeAction(action: any): ChatMessage | null {
     messageText.includes('received a gift') ||
     /received\s+a\s+.*membership.*by/i.test(messageText);
 
-  // Only the purchaser of a gift is shown, not each recipient.
-  if (isGiftReceived || isGiftRecipientMessage) {
+  // Only the purchaser of a gift is shown, not each recipient. A paid message is never a recipient notice, whatever it says.
+  if (isGiftReceived || (isGiftRecipientMessage && !isPaid)) {
     return null;
   }
 

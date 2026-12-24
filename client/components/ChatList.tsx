@@ -1,12 +1,20 @@
 'use client';
 
-import { ArrowDown } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, type LucideIcon } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ChatMessage } from '@shared/chat';
 import { useStrings } from '../lib/i18n';
+import { countNewer, markEnd, type Mark } from '../lib/newer';
 
 type Props = {
+  icon: LucideIcon;
+  title: string;
+  note?: string;
   messages: ChatMessage[];
+  /** The same list before the search filter. */
+  all: ChatMessage[];
+  /** That filter, for the list a pause has frozen. */
+  matches: (message: ChatMessage) => boolean;
   paused?: boolean;
   render: (message: ChatMessage) => ReactNode;
   empty: string;
@@ -15,66 +23,79 @@ type Props = {
 const BOTTOM_THRESHOLD = 80;
 
 /**
- * Scroll container that follows new messages while the user is at the bottom.
+ * Panel heading and a scroll container that follows new messages while the user is at the bottom.
  * Scrolling up stops following and shows a jump button with the unseen count.
- * While paused the list is frozen at its current contents.
+ * While paused the list is frozen at its current contents, which a search still narrows.
  */
-export function ChatList({ messages, paused = false, render, empty }: Props) {
+export function ChatList({ icon: Icon, title, note, messages, all, matches, paused = false, render, empty }: Props) {
   const t = useStrings();
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const [unseen, setUnseen] = useState(0);
+  /** Where the list ended when the user scrolled up; undefined while following. */
+  const [leftAt, setLeftAt] = useState<Mark>();
   const [frozen, setFrozen] = useState<ChatMessage[] | null>(null);
 
   useEffect(() => {
-    setFrozen(paused ? messages : null);
+    setFrozen(paused ? all : null);
     // Only the pause flag should snapshot; message updates while paused must not refresh the snapshot.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paused]);
 
-  const shown = frozen ?? messages;
+  const frozenMatches = useMemo(() => frozen?.filter(matches), [frozen, matches]);
+  const shown = frozenMatches ?? messages;
+  const shownAll = frozen ?? all;
+  const unseen = leftAt === undefined ? null : countNewer(shown, shownAll, leftAt);
+  const waiting = frozen && countNewer(messages, all, markEnd(frozen));
+
+  const follow = (on: boolean) => {
+    if (on === following.current) return;
+    following.current = on;
+    setLeftAt(on ? undefined : markEnd(shownAll));
+  };
 
   useLayoutEffect(() => {
     const node = scroller.current;
     if (!node) return;
-    if (following.current) {
-      node.scrollTop = node.scrollHeight;
-      setUnseen(0);
-    } else {
-      setUnseen((count) => count + 1);
+    // An emptied list (another stream) has nothing left to scroll back to.
+    if (!shown.length) {
+      following.current = true;
+      setLeftAt(undefined);
     }
+    if (following.current) node.scrollTop = node.scrollHeight;
   }, [shown]);
 
   const onScroll = () => {
     const node = scroller.current;
     if (!node) return;
-    const atBottom = node.scrollHeight - node.scrollTop - node.clientHeight <= BOTTOM_THRESHOLD;
-    following.current = atBottom;
-    if (atBottom) setUnseen(0);
+    follow(node.scrollHeight - node.scrollTop - node.clientHeight <= BOTTOM_THRESHOLD);
   };
 
   const jump = () => {
     const node = scroller.current;
     if (!node) return;
-    following.current = true;
+    follow(true);
     node.scrollTop = node.scrollHeight;
-    setUnseen(0);
   };
 
   return (
-    <div className="list">
-      <div className="list__scroll" ref={scroller} onScroll={onScroll}>
-        {shown.length ? shown.map(render) : <p className="list__empty">{empty}</p>}
+    <>
+      <div className="panel__head">
+        <Icon size={13} />
+        {title}
+        {note && <span className="panel__note">{note}</span>}
+        {waiting && <span className="panel__note panel__note--paused">{t.pausedWaiting(waiting)}</span>}
       </div>
-      {unseen > 0 && !following.current && (
-        <button type="button" className="list__jump" onClick={jump}>
-          <ArrowDown size={14} />
-          {t.newMessages(unseen)}
-        </button>
-      )}
-      {paused && frozen && messages.length > frozen.length && (
-        <span className="list__paused">{t.pausedWaiting(messages.length - frozen.length)}</span>
-      )}
-    </div>
+      <div className="list">
+        <div className="list__scroll" ref={scroller} onScroll={onScroll}>
+          {shown.length ? shown.map(render) : <p className="list__empty">{empty}</p>}
+        </div>
+        {unseen && (
+          <button type="button" className="list__jump" onClick={jump}>
+            <ArrowDown size={14} />
+            {t.newMessages(unseen)}
+          </button>
+        )}
+      </div>
+    </>
   );
 }
