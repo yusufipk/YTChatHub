@@ -1,6 +1,6 @@
 import type { ChatMessage, Badge, MessageRun, SuperChatInfo, Poll } from '@shared/chat';
 import EventEmitter from 'eventemitter3';
-import Innertube from 'youtubei.js';
+import Innertube, { type YT } from 'youtubei.js';
 import { currentGiftPrices, giftAsset, lookupJewels, refreshGiftPrices, type GiftPrices } from './giftCatalog';
 
 export type IngestionContext = {
@@ -190,11 +190,28 @@ export async function bootstrapInnertube(videoId: string, onViewers: (count: Vie
 
   liveChat.on('end', () => emitter.emit('end'));
 
+  deliverAtOnce(liveChat);
   console.log('[Ingestion] Starting live chat listener...');
   liveChat.start();
   console.log('[Ingestion] Live chat listener started');
 
   return { client, liveChat, videoId, title, likeCount, emitter };
+}
+
+/**
+ * youtubei.js hands a small batch out one message at a time, up to a second apart, and asks YouTube for more only after
+ * the last one. The dashboard is read live, so a batch goes out as soon as it is here. Called with an empty list, the
+ * library's own callback waits 2 seconds and polls again.
+ */
+function deliverAtOnce(liveChat: YT.LiveChat): void {
+  const queue = liveChat.smoothed_queue;
+  const pollAgain = queue.callback;
+  queue.callback = (actions) => {
+    for (const action of actions) {
+      if (liveChat.running) liveChat.emit('chat-update', action);
+    }
+    pollAgain?.([]);
+  };
 }
 
 // Action and item types that are dropped on purpose; anything else is logged so new chat features can be mapped.

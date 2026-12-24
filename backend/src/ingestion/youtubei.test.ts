@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { setTimeout as wait } from 'node:timers/promises';
 import type { ChatMessage } from '@shared/chat';
 import Innertube, { LiveChatContinuation, YT } from 'youtubei.js';
 import { bootstrapInnertube, liveViewers, normalizeGift, readViewerCount, resolveRunUrl } from './youtubei';
@@ -265,4 +266,28 @@ test('gift recipient notices are dropped, a Super Chat that mentions a gift is n
   receive(add(textItem('notice', 'received a gift membership by @someone')));
   receive(add(paidItem('paid', '$5.00', 'I received a gift today, thank you')));
   assert.deepEqual(messages.map((m) => m.id), ['paid']);
+});
+
+const rawText = (id: string) => ({
+  addChatItemAction: { item: { liveChatTextMessageRenderer: { id, message: { simpleText: id }, authorName: { simpleText: '@example' }, authorExternalChannelId: 'UC-example', timestampUsec: '1766500000000000' } } }
+});
+
+test('a batch reaches the dashboard at once and the next request follows two seconds later', async (t) => {
+  const { messages, requests } = await connectFake(t, [[rawText('a'), rawText('b'), rawText('c')], [rawText('d')]]);
+  await wait(300);
+  assert.deepEqual(messages.map((m) => m.id), ['a', 'b', 'c']);
+  assert.equal(requests.length, 1);
+  await wait(2200);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(messages.map((m) => m.id), ['a', 'b', 'c', 'd']);
+  const gap = requests[1] - requests[0];
+  assert.ok(gap >= 1950 && gap < 2400, `requests were ${gap} ms apart`);
+});
+
+test('nothing is delivered or requested after the chat is stopped', async (t) => {
+  const { liveChat, messages, requests } = await connectFake(t, [[rawText('a'), rawText('b')], [rawText('c')]]);
+  liveChat.on('chat-update', () => liveChat.stop());
+  await wait(2500);
+  assert.deepEqual(messages.map((m) => m.id), ['a']);
+  assert.equal(requests.length, 1);
 });
